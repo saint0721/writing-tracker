@@ -86,7 +86,7 @@
 .wt-ev:hover { color: var(--link-color); border-color: var(--link-color); }
 
 /* Buttons: small square outlines */
-.wt button.wt-ok {
+.wt button.wt-ok, .wt button.wt-ok:not(.clickable-icon) {
   flex: none;
   height: auto;
   padding: 1px 9px;
@@ -207,7 +207,7 @@
 .wt-title-row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 4px; }
 .wt-title-row .wt-title { flex: 1; min-width: 0; margin-bottom: 0; }
 .wt-title-row button.wt-ok { margin-bottom: 6px; }
-.wt button.wt-ok.is-on { color: var(--wt-accent); border-color: var(--wt-accent); }
+.wt button.wt-ok.is-on, .wt button.wt-ok.is-on:not(.clickable-icon) { color: var(--wt-accent); border-color: var(--wt-accent); background: var(--background-primary); }
 .wt-place { color: var(--text-faint); font-size: 0.88em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 
 /* Intent: one line under the quote. A proposal (not yet confirmed) has a dashed edge */
@@ -217,7 +217,7 @@
 .wt-intent-v { flex: 1; min-width: 0; }
 .wt-tag.is-proposed { background: transparent; outline: 1px dashed var(--wt-accent); outline-offset: -1px; }
 .wt-why { color: var(--text-faint); font-size: 0.9em; }
-.wt-row.is-unpaid .wt-tag { background: var(--wt-accent); color: var(--text-on-accent, #fff); }
+.wt-row.is-unpaid .wt-tag { background: var(--wt-accent); color: var(--text-on-accent); }
 .wt-okbar { flex: none; display: inline-flex; gap: 2px; margin-left: auto; }
 .wt button.wt-mini { height: auto; padding: 0 6px; font-size: var(--font-ui-smaller); background: transparent; border: 1px solid var(--wt-rule); box-shadow: none; color: var(--text-muted); cursor: pointer; }
 .wt button.wt-mini:hover { color: var(--wt-accent); border-color: var(--wt-accent); }
@@ -309,9 +309,9 @@
 .wt-pdf-box.is-over-text { cursor: pointer; }
 .wt-pdf-page { display: block; width: 100%; height: 100%; }
 .wt-pdf-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
-.wt-pdf-cur { position: absolute; background: color-mix(in srgb, var(--srp-accent-strong, #d70015) 13%, transparent); }
-.wt-pdf-rel { position: absolute; border-bottom: 1.2px solid var(--srp-accent-strong, #d70015); }
-.wt-pdf-tag { position: absolute; padding: 0 2px; font: 700 7.5px/10px var(--font-interface); color: var(--srp-accent-strong, #d70015); background: white; border: 1px solid var(--srp-accent-strong, #d70015); white-space: nowrap; }
+.wt-pdf-cur { position: absolute; background: color-mix(in srgb, var(--wt-accent) 13%, transparent); }
+.wt-pdf-rel { position: absolute; border-bottom: 1.2px solid var(--wt-accent); }
+.wt-pdf-tag { position: absolute; padding: 0 2px; font: 700 7.5px/10px var(--font-interface); color: var(--wt-accent); background: white; border: 1px solid var(--wt-accent); white-space: nowrap; }
 
 /* paper title in the panel: short title, then subtitle · project · pdf in small muted text */
 .wt .wt-title-box { min-width: 0; flex: 1; }
@@ -324,7 +324,7 @@
 .wt details > summary.wt-head { cursor: pointer; list-style: none; }
 
 /* 주장 점검: unproven claims stand out */
-.wt .wt-claim.is-0 .wt-tag { background: var(--srp-accent-strong, #d70015); color: white; }
+.wt .wt-claim.is-0 .wt-tag { background: var(--wt-accent); color: var(--text-on-accent); }
 .wt .wt-claim.is-1 .wt-tag { border-style: dashed; }
 .wt .wt-claim.is-3 .wt-tag { color: var(--text-muted); }
 .wt .wt-claim.is-4 .wt-tag { color: var(--text-muted); border-color: var(--background-modifier-border); }
@@ -343,7 +343,7 @@
 .wt .wt-proof-state.is-ok { color: var(--wt-ink); border-color: var(--wt-accent); }
 .wt .wt-proof-state.is-cite { color: var(--wt-ink); border-style: dashed; }
 .wt .wt-proof-state.is-plan { color: var(--text-muted); border-style: dotted; }
-.wt .wt-proof-state.is-none { color: white; background: var(--srp-accent-strong, #d70015); border-color: transparent; }
+.wt .wt-proof-state.is-none { color: var(--text-on-accent); background: var(--wt-accent); border-color: transparent; }
 .wt .wt-proof-count { font-size: 0.82em; font-weight: 400; color: var(--text-muted); }
 .wt .wt-proof-trail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 4px 0 6px; font-size: 0.86em; }
 .wt .wt-proof-crumb { color: var(--text-muted); cursor: pointer; border-bottom: 1px dotted var(--text-faint); }
@@ -364,11 +364,11 @@
 .wt .wt-proof-step.is-slot { cursor: default; opacity: 0.8; }
 
 /* 주장 점검 by kind (2026-12-01) */
-.wt .wt-claim.is-weak .wt-tag { background: var(--srp-accent-strong, #d70015); color: white; border-color: transparent; }
+.wt .wt-claim.is-weak .wt-tag { background: var(--wt-accent); color: var(--text-on-accent); border-color: transparent; }
 .wt .wt-claim.is-plan .wt-tag { border-style: dotted; }
 .wt .wt-claim.is-ok .wt-tag { color: var(--text-muted); }
 .wt .wt-claim.is-premise .wt-tag { color: var(--text-faint); border-style: dashed; }
-.wt .wt-claim-miss { color: var(--srp-accent-strong, #d70015); }
+.wt .wt-claim-miss { color: var(--wt-accent); }
 
 /* reading view: the same marks as the editor, drawn as CSS highlights */
 ::highlight(wt-rv-cur) { background-color: color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 7%, transparent); }
@@ -380,11 +380,11 @@
 .wt .wt-map-leg { display: inline-flex; align-items: center; gap: 4px; }
 .wt .wt-map-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--background-modifier-border); margin-right: 6px; vertical-align: middle; }
 .wt .wt-map-leg .wt-map-dot { margin-right: 0; }
-.wt .wt-map-dot.is-문제, .wt .wt-map-dot.is-배경 { background: #b8860b; }
+.wt .wt-map-dot.is-문제, .wt .wt-map-dot.is-배경 { background: var(--color-orange); }
 .wt .wt-map-dot.is-주장 { background: var(--text-normal); }
-.wt .wt-map-dot.is-근거, .wt .wt-map-dot.is-정의 { background: #3a7bd5; }
-.wt .wt-map-dot.is-방법, .wt .wt-map-dot.is-계획 { background: #2e9e6b; }
-.wt .wt-map-dot.is-정리, .wt .wt-map-dot.is-전환 { background: #8a63c4; }
+.wt .wt-map-dot.is-근거, .wt .wt-map-dot.is-정의 { background: var(--color-blue); }
+.wt .wt-map-dot.is-방법, .wt .wt-map-dot.is-계획 { background: var(--color-green); }
+.wt .wt-map-dot.is-정리, .wt .wt-map-dot.is-전환 { background: var(--color-purple); }
 .wt .wt-map-dot.is-weak { background: var(--wt-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--wt-accent) 25%, transparent); }
 .wt .wt-map-sec { cursor: pointer; gap: 6px; align-items: center; user-select: none; }
 .wt .wt-map-sec:hover { background: var(--wt-tint); }

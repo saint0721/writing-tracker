@@ -3,7 +3,7 @@
 // setup/payoff coverage, lines to re-check after a definition or source changes, term and number
 // consistency, required links, unsupported strong claims, undefined first mentions, and lines
 // changed since a saved checkpoint.
-const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, requestUrl, SuggestModal, loadPdfJs } = require('obsidian');
+const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, loadPdfJs } = require('obsidian');
 const PAPER_VIEW = 'writing-tracker-paper', PDF_VIEW = 'writing-tracker-pdf';
 
 const VIEW = 'writing-tracker-view';
@@ -1277,11 +1277,10 @@ class TrackerView extends ItemView {
     t.createDiv({ cls: 'wt-title', text: file.basename });
     const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? '현재 문장' : '문서 지도' });
     mb.onClickEvent(() => { this.mapMode = !this.mapMode; this.render(); });
-    if (this.mapMode) { this.currentBox = null; this.relBox = null; return this.renderMap(el); }
+    if (this.mapMode) { this.currentBox = null; return this.renderMap(el); }
     // Paragraph view: its intent, what it stands on, the promises it makes and pays off, what stands on it,
     // and paragraphs that say related things in this note and in other notes.
     this.currentBox = el.createDiv({ cls: 'wt-current' });
-    this.relBox = this.plugin.data.relateOn ? el.createDiv() : null;
     this.relKey = null;
     this.renderCurrent();
   }
@@ -1333,7 +1332,7 @@ class TrackerView extends ItemView {
     const cur = this.plugin.cur && this.plugin.cur.path === file.path ? this.plugin.cur.i : null;
     const s = cur != null ? g.sents[cur] : null;
     this.curSent = s;
-    if (!s) { this.curLines = null; if (this.relBox) { this.relBox.empty(); this.relKey = null; } box.createDiv({ cls: 'wt-empty', text: '문장에 커서를 두면 이어진 문장이 보임' }); return; }
+    if (!s) { this.curLines = null; box.createDiv({ cls: 'wt-empty', text: '문장에 커서를 두면 이어진 문장이 보임' }); return; }
     const p = g.paras[s.para];
     const head = this.block('현재 문장', box);
     if (s.head) head.createDiv({ cls: 'wt-place', text: s.head });
@@ -1395,7 +1394,6 @@ class TrackerView extends ItemView {
     }
     const kind = KIND_NAME[this.plugin.kindOf(file)];
     if (g.recorded) blk.createDiv({ cls: 'wt-sub', text: `${kind} 노트 · 글을 쓴 에이전트가 기록한 연결` + (g.lost ? ` · 문장이 사라진 기록 ${g.lost}` : '') });
-    else if (!g.hasSims) blk.createDiv({ cls: 'wt-sub', text: '추정한 연결 · 뜻으로 찾는 연결(회수·묶음의 요지)은 관련 문단 색인이 켜지면 더해짐' });
     else blk.createDiv({ cls: 'wt-sub', text: `${kind} 노트 · 추정한 연결 (기록 없음)` });
     this.curLines = new Set([...order.map((j) => g.sents[j].line), s.line]);
     if (g.recorded) {
@@ -1403,7 +1401,6 @@ class TrackerView extends ItemView {
       const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
       this.plugin.unprovedBlock(box, un, (k) => { const q = g.sents[Number(k)]; this.plugin.jump(file, q.line, false, q.from); });
     }
-    this.renderRelated(p);
   }
 
   // 문서 지도 (2026-12-01 레이아웃): one row per paragraph, named by its recorded intent (else its first words),
@@ -1516,47 +1513,6 @@ class TrackerView extends ItemView {
 }
 
 
-TrackerView.prototype.renderRelated = function (p) {
-  if (!this.relBox || !this.last || !p) return;
-  const file = this.last.file, line = p.kind === 'table' ? p.end : p.start;
-  const key = file.path + ':' + line;
-  if (key === this.relKey) return;
-  this.relKey = key;
-  clearTimeout(this.relTimer);
-  this.relTimer = setTimeout(async () => {
-    const box = this.relBox; if (!box) return;
-    let d;
-    try { d = await this.plugin.relate(file.path, line); } catch (e) {
-      box.empty(); box.createDiv({ cls: 'wt-empty', text: '이어지는 문단을 찾는 색인을 켜는 중… (처음에는 수십 초)' });
-      this.plugin.startRelate(); this.relKey = null; return;
-    }
-    if (this.relKey !== key) return;
-    box.empty();
-    if (d.indexing) { box.createDiv({ cls: 'wt-empty', text: '관련 문단 색인을 만드는 중 (처음 한 번, 수십 분)' }); this.relKey = null; return; }
-    if (!d.query) return;
-    const shown = this.curLines || new Set();
-    const here = d.results.filter((r) => r.path === file.path && !shown.has(r.line) && !(r.line >= p.start && r.line <= p.end));
-    const other = d.results.filter((r) => r.path !== file.path).slice(0, 8);
-    const draw = (title, list, showSource) => {
-      if (!list.length) return;
-      const blk = this.block(title, box);
-      for (const r of list) {
-        const row = blk.createDiv({ cls: 'wt-row wt-rel' });
-        const tags = row.createDiv({ cls: 'wt-rel-tags' });
-        tags.createSpan({ cls: 'wt-tag', text: r.reasons.map((why) => (why === '의미' ? '뜻' : '말')).join('·') });
-        const body = row.createDiv({ cls: 'wt-rel-body' });
-        if (showSource) body.createDiv({ cls: 'wt-rel-src', text: r.path.replace(/\.md$/, '').split('/').pop().replace(/^\d{4}-\d{2}-\d{2} /, '') + (r.head ? ' · ' + r.head : '') + ` · ${projectOf(r.path)}` });
-        else if (r.head && r.head !== p.head) body.createDiv({ cls: 'wt-rel-src', text: r.head });
-        body.createDiv({ cls: 'wt-line', text: unmarkStr(r.text || '').slice(0, this.wide ? 320 : 150) });
-        setTooltip(row, `${r.path}:${r.line + 1}  유사도 ${r.sim}`);
-        if (showSource) row.addEventListener('mouseover', (ev) => this.app.workspace.trigger('hover-link', { event: ev, source: VIEW, hoverParent: this, targetEl: row, linktext: r.path, state: { scroll: r.line } }));
-        row.onClickEvent(() => { const f = this.app.vault.getAbstractFileByPath(r.path); if (f instanceof TFile) this.plugin.jump(f, r.line, showSource); });
-      }
-    };
-    draw('이 문서에서 이어지는 문단', here.slice(0, 6), false);
-    draw('다른 노트에서 이어지는 문단', other, true);
-  }, 450);
-};
 
 
 // ---------- LaTeX papers: read where they are, shown read-only with the same sentence links ----------
@@ -1865,16 +1821,14 @@ class TrackerSettings extends PluginSettingTab {
     const el = this.containerEl; el.empty();
     const p = this.plugin;
     new Setting(el).setName('항상 표시').setDesc('오른쪽 사이드바에 추적 탭을 늘 둠. 닫혀도 다시 만듦').addToggle((t) => t.setValue(p.data.autoOpen).onChange(async (v) => { p.data.autoOpen = v; await p.saveData(p.data); }));
-    new Setting(el).setName('uv path').setDesc('관련 문단 색인 서버(relate.py)를 띄우는 uv 실행 파일').addText((t) => t.setValue(p.data.uv).onChange(async (v) => { p.data.uv = v.trim(); await p.saveData(p.data); }));
     new Setting(el).setName('문장 연결 표시').setDesc('편집 화면에서 커서를 둔 문장과 이어진 문장에 밑줄과 관계 이름을 붙임').addToggle((t) => t.setValue(p.data.sentOn).onChange(async (v) => { p.data.sentOn = v; await p.saveData(p.data); p.redraw(); }));
   }
 }
 
 module.exports = class WritingTracker extends Plugin {
   async onload() {
-    this.data = Object.assign({ defs: {}, acks: {}, checkpoints: {}, findings: {}, autoOpen: true, relateOn: false, relateModel: 'bge-m3', relatePort: 8765, uv: require('path').join(require('os').homedir(), '.local', 'bin', 'uv'), script: '' }, (await this.loadData()) || {});
-    this.data.relateOn = false;  // no embeddings (2026-11-27): relations are written by the agent, inside each document
-    this.graphs = new Map(); this.simCache = new Map(); this.simTimers = {};
+    this.data = Object.assign({ defs: {}, acks: {}, checkpoints: {}, findings: {}, autoOpen: true, script: '' }, (await this.loadData()) || {});
+    this.graphs = new Map();
     if (this.data.sentOn == null) this.data.sentOn = true;
     this.registerEditorExtension(sentenceExtension(this));
     // reading view: blocks keep their source lines; a click picks the sentence; marks follow the current sentence
@@ -1895,8 +1849,8 @@ module.exports = class WritingTracker extends Plugin {
     this.registerView(PAPER_VIEW, (leaf) => new PaperView(leaf, this));
     this.registerView(PDF_VIEW, (leaf) => new PdfView(leaf, this));
     this.addCommand({ id: 'open-paper', name: 'Open paper (PDF with sentence links)', callback: () => new PaperSuggest(this.app, this).open() });
-    this.addCommand({ id: 'open', name: 'Open writing tracker', callback: () => this.openView(false) });
-    this.addCommand({ id: 'open-wide', name: 'Open writing tracker beside the note (wide)', callback: () => this.openView(true) });
+    this.addCommand({ id: 'open', name: 'Open panel', callback: () => this.openView(false) });
+    this.addCommand({ id: 'open-wide', name: 'Open panel beside the note (wide)', callback: () => this.openView(true) });
     this.addRibbonIcon('list-checks', 'Writing tracker', () => this.openView());
     const refresh = () => { clearTimeout(this.t); this.t = setTimeout(() => this.views().forEach((v) => v.render()), 400); };
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
@@ -1960,26 +1914,10 @@ module.exports = class WritingTracker extends Plugin {
     const others = new Map();
     for (const n of extNotes(rec)) { try { others.set(n, paragraphs(require('fs').readFileSync(require('path').join(this.app.vault.adapter.getBasePath(), n), 'utf8'))); } catch (e) { others.set(n, null); } }
     const R = recordedRelations(sents, rec, others);
-    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, hasSims: true }; this.graphs.set(path, g); return g; }
-    const key = sents.map((q) => q.text).join('\u0001');
-    const r = this.simCache.get(path + '\u0000' + key) || null;
-    g = { text, stamp, paras, sents, edges: sentenceRelations(sents, simsFrom(r)), ext: [], hasSims: !!r, recorded: false };
+    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true }; this.graphs.set(path, g); return g; }
+    g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false };
     this.graphs.set(path, g);
-    if (!r && this.data.relateOn) this.fetchSims(path, sents, key);
     return g;
-  }
-  fetchSims(path, sents, key) {
-    clearTimeout(this.simTimers[path]);
-    this.simTimers[path] = setTimeout(async () => {
-      try {
-        const res = await requestUrl({ url: this.relUrl('/sentences'), method: 'POST', contentType: 'application/json', body: JSON.stringify({ texts: sents.map((q) => q.text) }), throw: false });
-        if (res.status !== 200) return;
-        this.simCache.set(path + '\u0000' + key, res.json);
-        if (this.simCache.size > 40) this.simCache.delete(this.simCache.keys().next().value);
-        this.graphs.delete(path);
-        this.redraw();
-      } catch (e) { /* server not up yet: rules only */ }
-    }, 1200);
   }
   redraw() {
     for (const l of this.app.workspace.getLeavesOfType('markdown')) { const cm = l.view.editor && l.view.editor.cm; if (cm) cm.dispatch({ effects: refreshEffect.of(null) }); }
@@ -2251,25 +2189,6 @@ module.exports = class WritingTracker extends Plugin {
     this.views().forEach((v) => v.render());
   }
 
-  relUrl(q) { return `http://127.0.0.1:${this.data.relatePort}${q}`; }
-  async relate(path, line) {
-    // requestUrl goes through Obsidian's main process: no CORS, so the server needs no Allow-Origin header
-    const r = await requestUrl({ url: this.relUrl(`/related?k=16&same=1&path=${encodeURIComponent(path)}&line=${line}`), throw: false });
-    if (r.status !== 200) throw new Error(String(r.status));
-    return r.json;
-  }
-  async startRelate() {
-    if (this.relProc || this.relStarting) return;
-    this.relStarting = true; setTimeout(() => { this.relStarting = false; }, 90000);
-    const up = await requestUrl({ url: this.relUrl('/health'), throw: false }).then((r) => r.status === 200).catch(() => false);
-    if (up) return;
-    const path = require('path');
-    const script = path.join(this.app.vault.adapter.getBasePath(), this.app.vault.configDir, 'plugins', 'writing-tracker', 'relate.py');
-    const args = ['run', '-q', '--with', 'sentence-transformers', '--with', 'numpy', 'python3', script, 'serve', this.app.vault.adapter.getBasePath(), '--model', this.data.relateModel, '--port', String(this.data.relatePort)];
-    this.relProc = require('child_process').spawn(this.data.uv, args, { stdio: 'ignore', env: Object.assign({}, process.env, { PATH: `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${path.dirname(this.data.uv)}:${process.env.PATH || ''}` }) });
-    this.relProc.on('exit', () => { this.relProc = null; });
-  }
-  onunload() { if (this.relProc) this.relProc.kill(); }
   views() { return this.app.workspace.getLeavesOfType(VIEW).map((l) => l.view).filter((v) => v instanceof TrackerView); }
   sideLeaf() { return this.app.workspace.getLeavesOfType(VIEW).find((l) => l.getRoot() === this.app.workspace.rightSplit); }
   wideLeaf() { return this.app.workspace.getLeavesOfType(VIEW).find((l) => l.getRoot() === this.app.workspace.rootSplit); }

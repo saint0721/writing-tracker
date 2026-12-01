@@ -18,6 +18,13 @@ It is built for Korean research writing (proposals, reports, papers) and pairs w
 
 The panel takes its accent, ink, fonts and table rules from the [Saint Red Paper](https://github.com/saint0721/saint-red-paper) theme when it is active (red relation names on white, serif note fonts, the theme's table rules), and falls back to Obsidian's own colors with any other theme. With the theme's companion plugin SRP Citations, reading-view marks keep clear of citation numbers and `@tab:`/`@hyp:` references, and claim kinds follow the theme's boxes (`[!hypothesis]` 가설, `[!rq]` 질문, `[!definition]` 전제, `[!box]` 판단).
 
+### Disclosures
+
+- Desktop only. The plugin reads its records from `<vault>/.wt/` on disk with Node's file system.
+- No network access, no telemetry, no account.
+- Files outside the vault are read only for the paper view: a note that names a LaTeX paper (`paper: "~/…/main.tex"`) opens that file, its `\input` files, its PDF and the paper repository's `.wt/` records.
+- External programs run only in the paper view and only when you use it: `git` (to find the paper repository), `latexmk` (the Compile button) and `synctex` (clicking in the PDF).
+
 ### Release
 
 Edit the root `manifest.json` (version) and add the version to `versions.json`, run `./build.sh`, commit, tag the commit with the bare version (no `v`), and attach `obsidian-plugin/main.js`, `manifest.json` and `obsidian-plugin/styles.css` to the GitHub release.
