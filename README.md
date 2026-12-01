@@ -31,7 +31,7 @@ Edit the root `manifest.json` (version) and add the version to `versions.json`, 
 
 ## Obsidian plugin (`obsidian-plugin/`)
 - Install or update: `./sync-to-vault.sh` (copies into the vault's `.obsidian/plugins/writing-tracker`), then reload the plugin.
-- Open: command `Open writing tracker` (side panel) or `Open writing tracker beside the note (wide)`, the ribbon icon, or the 넓게 보기 button in the panel.
+- Open: command `Open panel` (side panel) or the ribbon icon.
 - Notes without a `track` property (e.g. wiki pages) track the notes they link to. Lines citing a source that changed after the page (or after the last 확인) are listed under 다시 볼 문장.
 - Notes with `track` track named items:
 

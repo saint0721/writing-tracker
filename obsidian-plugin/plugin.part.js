@@ -194,7 +194,7 @@ class TrackerView extends ItemView {
     this.render();
   }
   label(id, mode) { return mode === 'track' ? id : id.split('/').pop().replace(/\.md$/, ''); }
-  get wide() { return this.leaf.getRoot() === this.app.workspace.rootSplit; }
+  get wide() { return false; }  // side panel only (2026-12-01: the wide view was removed)
   secLabel(s) {
     if (this.wide) return s.name === '머리' ? '머리' : (s.name || '').replace(/^(\d+\.)\s*연구과제의\s*/, '$1 ').slice(0, 16);
     const m = /^(\d+)/.exec(s.name || ''); return m ? m[1] : (s.name === '머리' ? '·' : (s.name || '').slice(0, 2));
@@ -284,8 +284,6 @@ class TrackerView extends ItemView {
       const back = st.createEl('button', { cls: 'wt-ok', text: '현재 노트 따라가기' });
       back.onClickEvent(() => { this.plugin.source = ''; this.render(); });
     }
-    const sw = bar.createEl('button', { cls: 'wt-ok', text: this.wide ? '옆 패널로' : '넓게 보기' });
-    sw.onClickEvent(() => this.plugin.openView(!this.wide));
   }
 
   async render() {
@@ -878,7 +876,6 @@ module.exports = class WritingTracker extends Plugin {
     this.registerView(PDF_VIEW, (leaf) => new PdfView(leaf, this));
     this.addCommand({ id: 'open-paper', name: 'Open paper (PDF with sentence links)', callback: () => new PaperSuggest(this.app, this).open() });
     this.addCommand({ id: 'open', name: 'Open panel', callback: () => this.openView(false) });
-    this.addCommand({ id: 'open-wide', name: 'Open panel beside the note (wide)', callback: () => this.openView(true) });
     this.addRibbonIcon('list-checks', 'Writing tracker', () => this.openView());
     const refresh = () => { clearTimeout(this.t); this.t = setTimeout(() => this.views().forEach((v) => v.render()), 400); };
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
@@ -1234,16 +1231,9 @@ module.exports = class WritingTracker extends Plugin {
     if (reveal) this.app.workspace.revealLeaf(leaf);
   }
 
-  async openView(wide = false) {
-    if (!wide) {
-      const w = this.wideLeaf(); if (w) w.detach();
-      await this.ensureSide(true);
-    } else {
-      await this.ensureSide(false);
-      let leaf = this.wideLeaf();
-      if (!leaf) { leaf = this.app.workspace.getLeaf('split', 'vertical'); await leaf.setViewState({ type: VIEW, active: true }); }
-      this.app.workspace.revealLeaf(leaf);
-    }
+  async openView() {
+    const w = this.wideLeaf(); if (w) w.detach();  // a wide panel left from an earlier version
+    await this.ensureSide(true);
     this.views().forEach((v) => v.render());
   }
 
