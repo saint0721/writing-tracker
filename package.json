@@ -1,0 +1,25 @@
+{
+  "name": "writing-tracker",
+  "version": "1.0.0",
+  "description": "Keeps long documents consistent while writing: sentence links, claims and their support, and what to re-check after a change. Obsidian plugin and CLI.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saint0721/writing-tracker.git"
+  },
+  "keywords": [],
+  "author": "saintkim",
+  "license": "MIT",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/saint0721/writing-tracker/issues"
+  },
+  "homepage": "https://github.com/saint0721/writing-tracker#readme",
+  "dependencies": {
+    "js-yaml": "^5.5.0"
+  },
+  "private": true
+}
