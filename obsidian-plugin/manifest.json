@@ -1,9 +1,10 @@
 {
   "id": "writing-tracker",
   "name": "Writing Tracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.4.0",
-  "description": "Side panel for long documents: sentence links and their reasons, claims and what they stand on, a document map, setup and payoff, and what to re-check after a change.",
+  "description": "Tracks how the sentences of a long document connect: links and their reasons, claims and what they stand on, a document map, and what to re-check after a change.",
   "author": "saintkim",
-  "isDesktopOnly": false
+  "authorUrl": "https://github.com/saint0721",
+  "isDesktopOnly": true
 }

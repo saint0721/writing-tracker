@@ -7,7 +7,20 @@ Keeps long documents consistent while writing: what each sentence connects to, w
 
 It is built for Korean research writing (proposals, reports, papers) and pairs well with the [Saint Red Paper](https://github.com/saint0721/saint-red-paper) theme, but works with any theme. Relation names and messages are in Korean.
 
-Setup: `npm install`, then `WT_VAULT=/path/to/vault ./sync-to-vault.sh` to build and copy the plugin into the vault (default `~/Workspace/Obsidian`), and turn on `Writing Tracker` in Community plugins. Records live in `<vault>/.wt/`.
+## Install
+
+- With [BRAT](https://github.com/TfTHacker/obsidian42-brat): add the beta plugin `saint0721/writing-tracker`, then turn on `Writing Tracker` in Community plugins.
+- By hand: download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/saint0721/writing-tracker/releases/latest) into `<vault>/.obsidian/plugins/writing-tracker/`, then turn the plugin on.
+- From source: `npm install`, then `WT_VAULT=/path/to/vault ./sync-to-vault.sh` (builds and copies the plugin; default vault `~/Workspace/Obsidian`).
+- Desktop only: the panel reads its records from `<vault>/.wt/` on disk and runs `wt.js` for agents.
+
+### With Saint Red Paper
+
+The panel takes its accent, ink, fonts and table rules from the [Saint Red Paper](https://github.com/saint0721/saint-red-paper) theme when it is active (red relation names on white, serif note fonts, the theme's table rules), and falls back to Obsidian's own colors with any other theme. With the theme's companion plugin SRP Citations, reading-view marks keep clear of citation numbers and `@tab:`/`@hyp:` references, and claim kinds follow the theme's boxes (`[!hypothesis]` 가설, `[!rq]` 질문, `[!definition]` 전제, `[!box]` 판단).
+
+### Release
+
+Edit the root `manifest.json` (version) and add the version to `versions.json`, run `./build.sh`, commit, tag the commit with the bare version (no `v`), and attach `obsidian-plugin/main.js`, `manifest.json` and `obsidian-plugin/styles.css` to the GitHub release.
 
 ## Obsidian plugin (`obsidian-plugin/`)
 - Install or update: `./sync-to-vault.sh` (copies into the vault's `.obsidian/plugins/writing-tracker`), then reload the plugin.
