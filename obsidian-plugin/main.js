@@ -679,6 +679,35 @@ function recordedRelations(sents, rec, others, otherSents, slotsOf) {
   }
   return { edges, ext, xf, lost, planned, any: rec.links.length > 0 };
 }
+// Citation checks (2026-12-01): a record's `cites` holds, per cited sentence and reference number, what a check of the
+// source found — SUPPORTED, PARTIAL, NOT SUPPORTED, UNVERIFIED or 판단 — with a one-line note, the level read and the
+// date. They follow the sentence like links do (the link anchors are fixed points); a check whose sentence was
+// reworded since reads as 다시 확인. Returns [{ s, n, verdict, note, level, checked, changed }].
+const CITE_WEAK = new Set(['PARTIAL', 'NOT SUPPORTED', 'UNVERIFIED']);
+const CITE_NAME = { SUPPORTED: '확인됨', PARTIAL: '부분', 'NOT SUPPORTED': '안 받쳐짐', UNVERIFIED: '미확인', '판단': '판단' };
+function citeChecks(sents, rec) {
+  if (!rec || !Array.isArray(rec.cites) || !rec.cites.length) return [];
+  const local = (x) => x && !x.note && !x.file && x.slot == null && x.h;
+  const anchors = (rec.links || []).flatMap((l) => [l.a, l.b]).filter(local).concat(rec.cites.map((c) => c.at).filter(local));
+  const find = resolveAnchors(sents, anchors), out = [];
+  // a check belongs to a sentence that still cites its reference: if the matched sentence does not, take the most
+  // similar sentence within a few places that does; if none does, the check is dropped (the citation moved or went)
+  const citesN = (q, n) => { const re = /(?<!\\)\[(\d+(?:\s*[,\u2013-]\s*\d+)*)\]/g; let m; while ((m = re.exec(q.text))) for (const part of m[1].split(',')) { const r = part.split(/[\u2013-]/).map((x) => Number(x.trim())); if (r.length === 2 ? n >= r[0] && n <= r[1] : r[0] === n) return true; } return false; };
+  for (const c of rec.cites) {
+    let r = find(c.at);
+    if (!r || !citesN(r.s, c.n)) {
+      const at = r ? r.s.i : sents.findIndex((q) => q.line >= (c.at.line || 0));
+      let best = null, bs = 0;
+      for (let k = Math.max(0, at - 6); k <= Math.min(sents.length - 1, at + 6); k++) { const q = sents[k]; if (!citesN(q, c.n)) continue; const d = dice(q.text.slice(0, 300), c.at.text || ''); if (d > bs) { bs = d; best = q; } }
+      r = best && bs >= 0.2 ? { s: best, changed: true } : null;
+    }
+    if (!r) continue;
+    out.push({ s: r.s.i, n: c.n, verdict: c.verdict, note: c.note || '', level: c.level || '', checked: c.checked || '', source: c.source || '', changed: !!r.changed });
+  }
+  return out;
+}
+// what a check means for the reader now: 다시 확인 (sentence changed), the weak verdicts, or nothing to do
+const citeState = (c) => (c.changed ? '다시 확인' : CITE_WEAK.has(c.verdict) ? CITE_NAME[c.verdict] : null);
 const xfFiles = (rec) => [...new Set(((rec && rec.links) || []).flatMap((l) => [l.a, l.b]).filter((x) => x && x.file).map((x) => x.file))];
 const extNotes = (rec) => [...new Set(((rec && rec.links) || []).flatMap((l) => [l.a, l.b]).filter((x) => x && x.note).map((x) => x.note))];
 
@@ -1014,7 +1043,7 @@ function context(a, line) {
   return { line, text: u ? u.text : null, role: a.rel.role.get(line) || null, defines, dependsOn, dependents };
 }
 
-if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors };
+if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK };
 // The panel's own entry: frontmatter from Obsidian's cache, links resolved by Obsidian.
 function analyzeNote(app, file, text) {
   const fm = (app.metadataCache.getFileCache(file) || {}).frontmatter || {};
@@ -1373,6 +1402,13 @@ class TrackerView extends ItemView {
     head.createDiv({ cls: 'wt-quote', text: s.text.slice(0, this.wide ? 500 : 220) });
     const x = L.byPara.get(p.idx);
     if (x && x.intent) { const it = head.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: x.intent }); }
+    // citation checks of this sentence (wt.js cite): weak or since-changed ones in red, the rest quiet
+    for (const c of (g.cites || []).filter((z) => z.s === s.i)) {
+      const st = citeState(c), row = head.createDiv({ cls: 'wt-cite' + (st ? ' is-todo' : '') });
+      row.createSpan({ cls: 'wt-cite-k', text: `인용 [${c.n}] ${st || CITE_NAME[c.verdict] || c.verdict}` });
+      if (c.note) row.createSpan({ cls: 'wt-cite-v', text: c.note });
+      setTooltip(row, `${c.checked} 확인${c.level ? ' · ' + c.level + '까지 읽음' : ''}${c.changed ? ' · 확인 뒤 문장이 바뀜' : ''}${c.source ? '\n' + c.source : ''}`);
+    }
 
     // connections: sentence relations, plus the line analysis (definitions, citations, chapters) moved onto sentences
     const links = new Map(), whys = new Map(), changed = new Set();
@@ -1499,7 +1535,8 @@ class TrackerView extends ItemView {
     if (!this.mapSecOpen) this.mapSecOpen = new Map();
     const curSec = curPara != null ? (nodes.find((n) => n.p.idx === curPara) || {}).sec : null;
     const isOpen = (name) => (this.mapSecOpen.has(name) ? this.mapSecOpen.get(name) : name === curSec || secs.length <= 3);
-    el.createDiv({ cls: 'wt-mode', text: `문단 ${nodes.length} · 연결 ${links.length} (${g.recorded ? '기록' : '추정'}) · 받침 부족 ${weak.size} · 빨간 선: 현재 문단의 연결` });
+    const citeTodo = new Map(); for (const c of g.cites || []) if (citeState(c)) { const pi = g.sents[c.s] && g.sents[c.s].para; if (pi != null) citeTodo.set(pi, (citeTodo.get(pi) || 0) + 1); }
+    el.createDiv({ cls: 'wt-mode', text: `문단 ${nodes.length} · 연결 ${links.length} (${g.recorded ? '기록' : '추정'}) · 받침 부족 ${weak.size}${citeTodo.size ? ' · 다시 볼 인용 ' + [...citeTodo.values()].reduce((a, b) => a + b, 0) : ''} · 빨간 선: 현재 문단의 연결` });
     const legend = el.createDiv({ cls: 'wt-map-legend' });
     for (const r of ['문제', '주장', '근거', '방법', '계획', '정리']) { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-' + r }); it.createSpan({ text: r }); }
     { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-weak' }); it.createSpan({ text: '받침 부족' }); }
@@ -1521,6 +1558,7 @@ class TrackerView extends ItemView {
         const r = rows.createDiv({ cls: 'wt-arc-row wt-map-row' + (x.p.idx === curPara ? ' is-current' : ''), attr: { style: `height:${H}px;line-height:${H}px` } });
         r.createSpan({ cls: 'wt-map-dot is-' + (weak.has(x.p.idx) ? 'weak' : x.role || 'none') });
         r.createSpan({ cls: 'wt-map-label', text: x.label });
+        if (citeTodo.has(x.p.idx)) r.createSpan({ cls: 'wt-map-cite', text: `인용 ${citeTodo.get(x.p.idx)}` });
         if (x.qs.length > 1) r.createSpan({ cls: 'wt-map-n', text: String(x.qs.length) });
         setTooltip(r, `L${x.p.start + 1}${x.role ? ' · ' + x.role : ''}${weak.has(x.p.idx) ? ' · 받침 부족' : ''}\n${unmarkStr(x.p.show || '').slice(0, 300)}`);
         r.onClickEvent(() => this.plugin.jump(file, x.qs[0].line, false, x.qs[0].from));
@@ -1973,8 +2011,8 @@ module.exports = class WritingTracker extends Plugin {
     const others = new Map();
     for (const n of extNotes(rec)) { try { others.set(n, paragraphs(require('fs').readFileSync(require('path').join(this.app.vault.adapter.getBasePath(), n), 'utf8'))); } catch (e) { others.set(n, null); } }
     const R = recordedRelations(sents, rec, others);
-    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true }; this.graphs.set(path, g); return g; }
-    g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false };
+    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, cites: citeChecks(sents, rec) }; this.graphs.set(path, g); return g; }
+    g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false, cites: citeChecks(sents, rec) };
     this.graphs.set(path, g);
     return g;
   }

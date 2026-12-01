@@ -25,7 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const yaml = require('js-yaml');
-const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, texInputs } = require('./obsidian-plugin/core.js');
+const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs } = require('./obsidian-plugin/core.js');
 // LaTeX papers are read where they are; their records live in the paper repo's .wt/ (set in main)
 let TEX = false;
 const VAULT_DEFAULT = path.join(require('os').homedir(), 'Workspace', 'Obsidian');
@@ -390,6 +390,8 @@ function gaps(file, text, a, ref, all) {
   // by kind (2026-12-01): 사실 needs 근거·인용, 판단 a reason or what it sums up, 가설 its rejection condition, 질문 an answer, 목표 the problem it answers
   const bare2 = claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(me + '#' + i, G.next)).filter((r) => r.st.state === '부족' && r.ids.some((i) => inScope(S.sents[i].line)));
   if (bare2.length) { out.push(`받침 부족한 주장 ${bare2.length} (종류마다 갖출 것: 사실 근거·인용, 판단 이유·묶은 바탕, 가설 반증 조건, 질문 답, 목표 답하는 문제)`, ...bare2.map((r) => `  ${sLabel(r.q)} [${r.kind}] ${short(r.q.text, 60)} — ${r.st.note}`)); sum.push(`받침 부족한 주장 ${bare2.length}`); }
+  const cw = citeChecks(S.sents, S.rec).filter((c) => citeState(c) && inScope(S.sents[c.s].line));
+  if (cw.length) { out.push(`다시 볼 인용 ${cw.length} (부분·미확인·안 받쳐짐, 또는 확인 뒤 문장이 바뀜)`, ...cw.map((c) => `  ${sLabel(S.sents[c.s])} [${c.n}] ${citeState(c)}: ${short(c.note, 60)}`)); sum.push(`다시 볼 인용 ${cw.length}`); }
   const changed = S.R.edges.filter((e) => e.changed).length + S.R.ext.filter((x) => x.changed && !x.srcChanged).length;
   if (changed) { out.push(`쓴 뒤 문장이 바뀐 연결 ${changed} (관계가 그대로 맞는지)`); sum.push(`바뀐 문장의 연결 ${changed}`); }
   if (S.R.lost.length) { out.push(`문장이 사라진 연결 ${S.R.lost.length}`); sum.push(`사라진 연결 ${S.R.lost.length}`); }
@@ -469,6 +471,36 @@ function main() {
   if (cmd === 'kind') {
     const k = kindOf(file, text);
     return console.log(`${KIND_NAME[k]}: ${KIND_WHAT[k]}`);
+  }
+  if (cmd === 'cite') {
+    // citation checks (2026-12-01): per cited sentence and reference, what a check of the source found
+    const S = sentLinks(file, text), src = opt('--set');
+    if (src) {
+      const items = JSON.parse(fs.readFileSync(src, 'utf8')), rec = readRec(file);
+      if (!Array.isArray(rec.cites) || rest.includes('--replace')) rec.cites = [];
+      let n = 0, miss = [];
+      for (const it of items) {
+        const num = Number(it.cite != null ? it.cite : it.n);
+        if (!['SUPPORTED', 'PARTIAL', 'NOT SUPPORTED', 'UNVERIFIED', '판단'].includes(it.verdict)) throw new Error(`verdict must be SUPPORTED PARTIAL "NOT SUPPORTED" UNVERIFIED 판단: ${it.verdict}`);
+        let at = null;
+        if (it.s != null && S.sents[it.s]) at = sAnchorOf(S.sents[it.s]);
+        else if (it.text) at = sAnchorOf({ text: it.text, line: Math.max(0, (Number(it.line) || 1) - 1) });
+        else if (it.line != null) { const q = S.sents.filter((x) => x.line === Number(it.line) - 1); const hit = q.find((x) => new RegExp('\\[[^\\]]*\\b' + num + '\\b[^\\]]*\\]').test(x.text)) || q[0]; if (hit) at = sAnchorOf(hit); }
+        if (!at) { miss.push(it); continue; }
+        rec.cites = rec.cites.filter((c) => !(c.at && c.at.h === at.h && c.n === num));
+        rec.cites.push({ at, n: num, verdict: it.verdict, note: it.note || it.reason || '', level: it.level || '', checked: it.checked || new Date().toISOString().slice(0, 10), source: it.source || '' });
+        n++;
+      }
+      const f = writeRec(file, rec);
+      return console.log(`인용 확인 ${n}개 기록${miss.length ? `, 문장을 찾지 못함 ${miss.length}` : ''} → ${f}`);
+    }
+    const C = citeChecks(S.sents, S.rec);
+    if (json) return console.log(JSON.stringify(C.map((c) => Object.assign({ line: S.sents[c.s].line + 1, state: citeState(c) }, c))));
+    if (!C.length) return console.log('인용 확인 기록 없음');
+    const todo = C.filter((c) => citeState(c));
+    console.log(`인용 확인 ${C.length} · 다시 볼 것 ${todo.length}`);
+    for (const c of C.sort((a, b) => a.s - b.s)) console.log(`  ${sLabel(S.sents[c.s])} [${c.n}] ${citeState(c) || CITE_NAME[c.verdict]}${c.note ? ' — ' + short(c.note, 70) : ''}`);
+    return;
   }
   if (cmd === 'slot') {
     // 빈칸: add or update planned sentences/results of this file: [{ id, desc, state, source, line }]

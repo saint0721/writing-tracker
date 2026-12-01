@@ -366,6 +366,13 @@ class TrackerView extends ItemView {
     head.createDiv({ cls: 'wt-quote', text: s.text.slice(0, this.wide ? 500 : 220) });
     const x = L.byPara.get(p.idx);
     if (x && x.intent) { const it = head.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: x.intent }); }
+    // citation checks of this sentence (wt.js cite): weak or since-changed ones in red, the rest quiet
+    for (const c of (g.cites || []).filter((z) => z.s === s.i)) {
+      const st = citeState(c), row = head.createDiv({ cls: 'wt-cite' + (st ? ' is-todo' : '') });
+      row.createSpan({ cls: 'wt-cite-k', text: `인용 [${c.n}] ${st || CITE_NAME[c.verdict] || c.verdict}` });
+      if (c.note) row.createSpan({ cls: 'wt-cite-v', text: c.note });
+      setTooltip(row, `${c.checked} 확인${c.level ? ' · ' + c.level + '까지 읽음' : ''}${c.changed ? ' · 확인 뒤 문장이 바뀜' : ''}${c.source ? '\n' + c.source : ''}`);
+    }
 
     // connections: sentence relations, plus the line analysis (definitions, citations, chapters) moved onto sentences
     const links = new Map(), whys = new Map(), changed = new Set();
@@ -492,7 +499,8 @@ class TrackerView extends ItemView {
     if (!this.mapSecOpen) this.mapSecOpen = new Map();
     const curSec = curPara != null ? (nodes.find((n) => n.p.idx === curPara) || {}).sec : null;
     const isOpen = (name) => (this.mapSecOpen.has(name) ? this.mapSecOpen.get(name) : name === curSec || secs.length <= 3);
-    el.createDiv({ cls: 'wt-mode', text: `문단 ${nodes.length} · 연결 ${links.length} (${g.recorded ? '기록' : '추정'}) · 받침 부족 ${weak.size} · 빨간 선: 현재 문단의 연결` });
+    const citeTodo = new Map(); for (const c of g.cites || []) if (citeState(c)) { const pi = g.sents[c.s] && g.sents[c.s].para; if (pi != null) citeTodo.set(pi, (citeTodo.get(pi) || 0) + 1); }
+    el.createDiv({ cls: 'wt-mode', text: `문단 ${nodes.length} · 연결 ${links.length} (${g.recorded ? '기록' : '추정'}) · 받침 부족 ${weak.size}${citeTodo.size ? ' · 다시 볼 인용 ' + [...citeTodo.values()].reduce((a, b) => a + b, 0) : ''} · 빨간 선: 현재 문단의 연결` });
     const legend = el.createDiv({ cls: 'wt-map-legend' });
     for (const r of ['문제', '주장', '근거', '방법', '계획', '정리']) { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-' + r }); it.createSpan({ text: r }); }
     { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-weak' }); it.createSpan({ text: '받침 부족' }); }
@@ -514,6 +522,7 @@ class TrackerView extends ItemView {
         const r = rows.createDiv({ cls: 'wt-arc-row wt-map-row' + (x.p.idx === curPara ? ' is-current' : ''), attr: { style: `height:${H}px;line-height:${H}px` } });
         r.createSpan({ cls: 'wt-map-dot is-' + (weak.has(x.p.idx) ? 'weak' : x.role || 'none') });
         r.createSpan({ cls: 'wt-map-label', text: x.label });
+        if (citeTodo.has(x.p.idx)) r.createSpan({ cls: 'wt-map-cite', text: `인용 ${citeTodo.get(x.p.idx)}` });
         if (x.qs.length > 1) r.createSpan({ cls: 'wt-map-n', text: String(x.qs.length) });
         setTooltip(r, `L${x.p.start + 1}${x.role ? ' · ' + x.role : ''}${weak.has(x.p.idx) ? ' · 받침 부족' : ''}\n${unmarkStr(x.p.show || '').slice(0, 300)}`);
         r.onClickEvent(() => this.plugin.jump(file, x.qs[0].line, false, x.qs[0].from));
@@ -966,8 +975,8 @@ module.exports = class WritingTracker extends Plugin {
     const others = new Map();
     for (const n of extNotes(rec)) { try { others.set(n, paragraphs(require('fs').readFileSync(require('path').join(this.app.vault.adapter.getBasePath(), n), 'utf8'))); } catch (e) { others.set(n, null); } }
     const R = recordedRelations(sents, rec, others);
-    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true }; this.graphs.set(path, g); return g; }
-    g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false };
+    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, cites: citeChecks(sents, rec) }; this.graphs.set(path, g); return g; }
+    g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false, cites: citeChecks(sents, rec) };
     this.graphs.set(path, g);
     return g;
   }

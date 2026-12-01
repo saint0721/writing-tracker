@@ -403,3 +403,11 @@
 .wt .wt-broken { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; padding: 4px 8px; border-left: 3px solid var(--wt-accent); background: var(--background-primary); font-size: 0.86em; }
 .wt .wt-broken-k { flex: none; color: var(--wt-accent); font-weight: 700; }
 .wt .wt-broken-v { flex: 1; min-width: 0; color: var(--text-muted); }
+
+/* citation checks (2026-12-01): in the current sentence and on map rows */
+.wt .wt-cite { display: flex; gap: 6px; align-items: baseline; margin-top: 4px; font-size: 0.86em; color: var(--text-faint); }
+.wt .wt-cite-k { flex: none; font-weight: 600; }
+.wt .wt-cite-v { flex: 1; min-width: 0; }
+.wt .wt-cite.is-todo .wt-cite-k { color: var(--color-orange); }
+.wt .wt-cite.is-todo .wt-cite-v { color: var(--text-muted); }
+.wt .wt-map-cite { flex: none; font-size: 0.75em; padding: 0 4px; margin-left: 4px; color: var(--color-orange); border: 1px solid var(--color-orange); background: var(--background-primary); }

@@ -1,7 +1,7 @@
 {
   "id": "writing-tracker",
   "name": "Writing Tracker",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "minAppVersion": "1.4.0",
   "description": "Tracks how the sentences of a long document connect: links and their reasons, claims and what they stand on, a document map, and what to re-check after a change.",
   "author": "saintkim",

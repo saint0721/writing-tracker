@@ -671,6 +671,35 @@ function recordedRelations(sents, rec, others, otherSents, slotsOf) {
   }
   return { edges, ext, xf, lost, planned, any: rec.links.length > 0 };
 }
+// Citation checks (2026-12-01): a record's `cites` holds, per cited sentence and reference number, what a check of the
+// source found — SUPPORTED, PARTIAL, NOT SUPPORTED, UNVERIFIED or 판단 — with a one-line note, the level read and the
+// date. They follow the sentence like links do (the link anchors are fixed points); a check whose sentence was
+// reworded since reads as 다시 확인. Returns [{ s, n, verdict, note, level, checked, changed }].
+const CITE_WEAK = new Set(['PARTIAL', 'NOT SUPPORTED', 'UNVERIFIED']);
+const CITE_NAME = { SUPPORTED: '확인됨', PARTIAL: '부분', 'NOT SUPPORTED': '안 받쳐짐', UNVERIFIED: '미확인', '판단': '판단' };
+function citeChecks(sents, rec) {
+  if (!rec || !Array.isArray(rec.cites) || !rec.cites.length) return [];
+  const local = (x) => x && !x.note && !x.file && x.slot == null && x.h;
+  const anchors = (rec.links || []).flatMap((l) => [l.a, l.b]).filter(local).concat(rec.cites.map((c) => c.at).filter(local));
+  const find = resolveAnchors(sents, anchors), out = [];
+  // a check belongs to a sentence that still cites its reference: if the matched sentence does not, take the most
+  // similar sentence within a few places that does; if none does, the check is dropped (the citation moved or went)
+  const citesN = (q, n) => { const re = /(?<!\\)\[(\d+(?:\s*[,\u2013-]\s*\d+)*)\]/g; let m; while ((m = re.exec(q.text))) for (const part of m[1].split(',')) { const r = part.split(/[\u2013-]/).map((x) => Number(x.trim())); if (r.length === 2 ? n >= r[0] && n <= r[1] : r[0] === n) return true; } return false; };
+  for (const c of rec.cites) {
+    let r = find(c.at);
+    if (!r || !citesN(r.s, c.n)) {
+      const at = r ? r.s.i : sents.findIndex((q) => q.line >= (c.at.line || 0));
+      let best = null, bs = 0;
+      for (let k = Math.max(0, at - 6); k <= Math.min(sents.length - 1, at + 6); k++) { const q = sents[k]; if (!citesN(q, c.n)) continue; const d = dice(q.text.slice(0, 300), c.at.text || ''); if (d > bs) { bs = d; best = q; } }
+      r = best && bs >= 0.2 ? { s: best, changed: true } : null;
+    }
+    if (!r) continue;
+    out.push({ s: r.s.i, n: c.n, verdict: c.verdict, note: c.note || '', level: c.level || '', checked: c.checked || '', source: c.source || '', changed: !!r.changed });
+  }
+  return out;
+}
+// what a check means for the reader now: 다시 확인 (sentence changed), the weak verdicts, or nothing to do
+const citeState = (c) => (c.changed ? '다시 확인' : CITE_WEAK.has(c.verdict) ? CITE_NAME[c.verdict] : null);
 const xfFiles = (rec) => [...new Set(((rec && rec.links) || []).flatMap((l) => [l.a, l.b]).filter((x) => x && x.file).map((x) => x.file))];
 const extNotes = (rec) => [...new Set(((rec && rec.links) || []).flatMap((l) => [l.a, l.b]).filter((x) => x && x.note).map((x) => x.note))];
 
@@ -1006,4 +1035,4 @@ function context(a, line) {
   return { line, text: u ? u.text : null, role: a.rel.role.get(line) || null, defines, dependsOn, dependents };
 }
 
-if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors };
+if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK };
