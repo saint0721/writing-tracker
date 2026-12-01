@@ -411,3 +411,9 @@
 .wt .wt-cite.is-todo .wt-cite-k { color: var(--color-orange); }
 .wt .wt-cite.is-todo .wt-cite-v { color: var(--text-muted); }
 .wt .wt-map-cite { flex: none; font-size: 0.75em; padding: 0 4px; margin-left: 4px; color: var(--color-orange); border: 1px solid var(--color-orange); background: var(--background-primary); }
+
+/* label above, text below (2026-12-01 user: not side by side) — linked sentences, other notes, intent, citation checks */
+.wt .wt-rel { flex-direction: column; align-items: stretch; gap: 2px; }
+.wt .wt-rel > .wt-tag { align-self: flex-start; }
+.wt .wt-intent { flex-direction: column; align-items: stretch; gap: 2px; }
+.wt .wt-cite { flex-direction: column; align-items: stretch; gap: 1px; }
