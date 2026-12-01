@@ -594,6 +594,38 @@ function resolveSent(sents, at) {
   for (const s of sents) { const d = dice(s.text.slice(0, 300), at.text); if (d > bs || (d === bs && best && Math.abs(s.line - at.line) < Math.abs(best.line - at.line))) { best = s; bs = d; } }
   return bs >= 0.6 ? { s: best, changed: true } : null;
 }
+// All of a note's sentence anchors at once (2026-12-01): when a sentence was rewritten in other words, its text alone
+// may not find it (a formal rewrite keeps the order but shares only a fifth of the letter pairs). The anchors that
+// resolve on their own (same text, or similar text) are fixed points; an anchor still unresolved is looked for only
+// between the new places of the fixed points around its old line, in reading order, taking the most similar sentence
+// of the same kind (table row or text) when it shares at least a fifth of its letter pairs. Such a match is marked
+// changed (the panel shows 쓴 뒤 문장이 바뀜), so its link is read again rather than trusted.
+function resolveAnchors(sents, anchors) {
+  const out = new Map(), key = (x) => x.h + '@' + x.line;
+  const list = [...new Map(anchors.filter((x) => x && x.h).map((x) => [key(x), x])).values()].sort((a, b) => a.line - b.line);
+  for (const x of list) { const r = resolveSent(sents, x); if (r) out.set(key(x), r); }
+  const isRow = (t) => /^\s*\|/.test(t || '');
+  const fixed = list.filter((x) => out.has(key(x)) && !out.get(key(x)).loose);
+  let lastNew = -1;
+  for (const x of list) {
+    if (out.has(key(x))) { lastNew = Math.max(lastNew, out.get(key(x)).s.i); continue; }
+    const before = fixed.filter((y) => y.line < x.line).pop(), after = fixed.find((y) => y.line > x.line);
+    const lo = Math.max(lastNew + 1, before ? out.get(key(before)).s.i + 1 : 0);
+    const hi = after ? out.get(key(after)).s.i - 1 : sents.length - 1;
+    // where the sentence should be now: its old line moved by as much as the nearest fixed point before it moved
+    const shift = before ? out.get(key(before)).s.line - before.line : after ? out.get(key(after)).s.line - after.line : 0;
+    const want = x.line + shift;
+    let best = null, bs = 0, bd = 0;
+    for (let i = lo; i <= hi && i < sents.length; i++) {
+      const s = sents[i]; if (isRow(x.text) !== (s.kind === 'row')) continue;
+      const dev = Math.abs(s.line - want); if (dev > 20) continue;
+      const d = dice(s.text.slice(0, 300), x.text), sc = d - dev * 0.004;
+      if (sc > bs) { bs = sc; bd = d; best = s; }
+    }
+    if (best && bd >= 0.2) { out.set(key(x), { s: best, changed: true, loose: true }); lastNew = best.i; }
+  }
+  return (x) => (x ? out.get(key(x)) || null : null);
+}
 // A side of a link is a sentence of this note (anchor) or a paragraph of another note ({ note, at }).
 // Links with one side in another note go to `ext` ({ s: sentence index, out: true if this sentence is `a`, ... }).
 // A side may also be a sentence of another file of the same paper ({ file: <path from the repo top>, at }):
@@ -610,6 +642,9 @@ function recordedRelations(sents, rec, others, otherSents, slotsOf) {
   const skippedSide = (x) => x && !x.note && !x.file && x.text && (sents.skipped || []).some((t) => t.text.includes(x.text.slice(0, 60)));
   const lostOrSkipped = (l) => { if (!skippedSide(l.a) && !skippedSide(l.b)) lost.push(l); };
   const slotOf = (side) => ((side.file ? (slotsOf && slotsOf(side.file)) : rec.slots) || []).find((x) => x.id === side.slot) || null;
+  const local = (x) => x && !x.note && !x.file && x.slot == null && x.h;
+  const here = resolveAnchors(sents, rec.links.flatMap((l) => [l.a, l.b]).filter(local));
+  const resolveHere = (x) => (local(x) ? here(x) : resolveSent(sents, x));
   for (let l of rec.links) {
     // a side that is a slot: filled -> the sentence that filled it; open -> a planned link
     const sa = l.a && l.a.slot != null, sb = l.b && l.b.slot != null;
@@ -617,7 +652,7 @@ function recordedRelations(sents, rec, others, otherSents, slotsOf) {
       const side = sa ? l.a : l.b, slot = slotOf(side);
       if (slot && slot.fill) { const filled = side.file ? { file: side.file, at: slot.fill } : slot.fill; l = Object.assign({}, l, sa ? { a: filled } : { b: filled }); }
       else {
-        const mine = sa ? l.b : l.a, S = mine && !mine.file && !mine.note && mine.slot == null ? resolveSent(sents, mine) : null;
+        const mine = sa ? l.b : l.a, S = mine && !mine.file && !mine.note && mine.slot == null ? resolveHere(mine) : null;
         if (!S) { lostOrSkipped(l); continue; }
         planned.push({ s: S.s.i, out: !sa, file: side.file || null, slot: side.slot, info: slot, type: l.type, why: l.why || '' });
         continue;
@@ -625,19 +660,19 @@ function recordedRelations(sents, rec, others, otherSents, slotsOf) {
     }
     if (l.a && l.a.file || l.b && l.b.file) {
       const out = !(l.a && l.a.file), mine = out ? l.a : l.b, other = out ? l.b : l.a;
-      const S = resolveSent(sents, mine); if (!S) { lostOrSkipped(l); continue; }
+      const S = resolveHere(mine); if (!S) { lostOrSkipped(l); continue; }
       const os = otherSents && otherSents.get(other.file), r = os ? resolveSent(os, other.at) : null;
       xf.push({ s: S.s.i, out, file: other.file, j: r ? r.s.i : null, q: r ? r.s : null, at: other.at, type: l.type, why: l.why || '', changed: S.changed || !!(r && r.changed) });
       continue;
     }
     if (l.a && l.a.note || l.b && l.b.note) {
       const out = !(l.a && l.a.note), mine = out ? l.a : l.b, other = out ? l.b : l.a;
-      const S = resolveSent(sents, mine); if (!S) { lostOrSkipped(l); continue; }
+      const S = resolveHere(mine); if (!S) { lostOrSkipped(l); continue; }
       const ps = others && others.get(other.note), r = ps ? resolveAnchor(ps, other.at) : null;
       ext.push({ s: S.s.i, out, note: other.note, p: r ? r.p : null, at: other.at, type: l.type, why: l.why || '', changed: S.changed || !!(r && r.changed), srcChanged: !!(r && r.changed) });
       continue;
     }
-    const A = resolveSent(sents, l.a), B = resolveSent(sents, l.b);
+    const A = resolveHere(l.a), B = resolveHere(l.b);
     if (!A || !B || A.s.i === B.s.i) { lostOrSkipped(l); continue; }
     const k = A.s.i + ':' + B.s.i; if (has.has(k)) continue; has.add(k);
     edges.push({ a: A.s.i, b: B.s.i, type: l.type, how: '기록', why: l.why || '', changed: A.changed || B.changed });
@@ -979,7 +1014,7 @@ function context(a, line) {
   return { line, text: u ? u.text : null, role: a.rel.role.get(line) || null, defines, dependsOn, dependents };
 }
 
-if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS };
+if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors };
 // The panel's own entry: frontmatter from Obsidian's cache, links resolved by Obsidian.
 function analyzeNote(app, file, text) {
   const fm = (app.metadataCache.getFileCache(file) || {}).frontmatter || {};
@@ -1275,6 +1310,7 @@ class TrackerView extends ItemView {
     t.createDiv({ cls: 'wt-title', text: file.basename });
     const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? '현재 문장' : '문서 지도' });
     mb.onClickEvent(() => { this.mapMode = !this.mapMode; this.render(); });
+    this.brokenStrip(el, file, text, rec, L);
     if (this.mapMode) { this.currentBox = null; return this.renderMap(el); }
     // Paragraph view: its intent, what it stands on, the promises it makes and pays off, what stands on it,
     // and paragraphs that say related things in this note and in other notes.
@@ -1399,6 +1435,32 @@ class TrackerView extends ItemView {
       const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
       this.plugin.unprovedBlock(box, un, (k) => { const q = g.sents[Number(k)]; this.plugin.jump(file, q.line, false, q.from); });
     }
+  }
+
+  // 기록 끊김 (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
+  // sentence is gone, links matched to a reworded sentence (to read again), paragraphs without an intent — and one
+  // button that copies a request to hand to the writing agent. Shown only for notes with a record.
+  brokenStrip(el, file, text, rec, L) {
+    if (!rec || !Array.isArray(rec.links) || !rec.links.length) return;
+    const g = this.plugin.graphs.get(file.path) || this.plugin.graph(file.path, text);
+    const lost = typeof g.lost === 'number' ? g.lost : 0;
+    const changed = (g.edges || []).filter((e) => e.changed).length + (g.ext || []).filter((x) => x.changed).length;
+    const sentsOf = new Set(g.sents.map((q) => q.para));
+    const noIntent = g.paras.filter((p) => sentsOf.has(p.idx) && p.kind !== 'figure' && !L.byPara.has(p.idx) && !g.sents.filter((q) => q.para === p.idx).every((q) => isRefSent(q))).length;
+    if (!lost && !changed && !noIntent) return;
+    const box = el.createDiv({ cls: 'wt-broken' });
+    box.createSpan({ cls: 'wt-broken-k', text: '기록 끊김' });
+    box.createSpan({ cls: 'wt-broken-v', text: [lost ? `사라진 연결 ${lost}` : '', changed ? `다시 읽을 연결 ${changed}` : '', noIntent ? `의도 없는 문단 ${noIntent}` : ''].filter(Boolean).join(' · ') });
+    const b = box.createEl('button', { cls: 'wt-ok', text: '요청 복사' });
+    setTooltip(b, '이 노트의 기록을 고쳐 달라는 요청문을 복사함. 쓰는 에이전트에게 붙여 넣으면 됨');
+    b.onClickEvent(async () => {
+      const req = [`이 노트의 기록을 본문에 맞게 고쳐 줘(글은 고치지 않음): ${file.path}`,
+        `- 빠진 것 보기: node wt.js gaps "${file.path}" --all`,
+        lost ? `- 문장이 사라진 연결 ${lost}개: 지금 본문에서 같은 뜻의 문장을 찾아 wt.js links --set으로 다시 기록하고, 없으면 지움` : '',
+        changed ? `- 다시 읽을 연결 ${changed}개: 바뀐 문장과 그 연결이 여전히 맞는지 읽고, 맞으면 다시 기록하고 틀리면 고침` : '',
+        noIntent ? `- 의도 없는 문단 ${noIntent}개: wt.js paras로 문단을 보고 wt.js intent --set으로 의도를 기록` : ''].filter(Boolean).join('\n');
+      try { await navigator.clipboard.writeText(req); new Notice('요청문을 복사함'); } catch (e) { new Notice('복사하지 못함'); }
+    });
   }
 
   // 문서 지도 (2026-12-01 레이아웃): one row per paragraph, named by its recorded intent (else its first words),

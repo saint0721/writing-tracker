@@ -303,6 +303,7 @@ class TrackerView extends ItemView {
     t.createDiv({ cls: 'wt-title', text: file.basename });
     const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? '현재 문장' : '문서 지도' });
     mb.onClickEvent(() => { this.mapMode = !this.mapMode; this.render(); });
+    this.brokenStrip(el, file, text, rec, L);
     if (this.mapMode) { this.currentBox = null; return this.renderMap(el); }
     // Paragraph view: its intent, what it stands on, the promises it makes and pays off, what stands on it,
     // and paragraphs that say related things in this note and in other notes.
@@ -427,6 +428,32 @@ class TrackerView extends ItemView {
       const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
       this.plugin.unprovedBlock(box, un, (k) => { const q = g.sents[Number(k)]; this.plugin.jump(file, q.line, false, q.from); });
     }
+  }
+
+  // 기록 끊김 (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
+  // sentence is gone, links matched to a reworded sentence (to read again), paragraphs without an intent — and one
+  // button that copies a request to hand to the writing agent. Shown only for notes with a record.
+  brokenStrip(el, file, text, rec, L) {
+    if (!rec || !Array.isArray(rec.links) || !rec.links.length) return;
+    const g = this.plugin.graphs.get(file.path) || this.plugin.graph(file.path, text);
+    const lost = typeof g.lost === 'number' ? g.lost : 0;
+    const changed = (g.edges || []).filter((e) => e.changed).length + (g.ext || []).filter((x) => x.changed).length;
+    const sentsOf = new Set(g.sents.map((q) => q.para));
+    const noIntent = g.paras.filter((p) => sentsOf.has(p.idx) && p.kind !== 'figure' && !L.byPara.has(p.idx) && !g.sents.filter((q) => q.para === p.idx).every((q) => isRefSent(q))).length;
+    if (!lost && !changed && !noIntent) return;
+    const box = el.createDiv({ cls: 'wt-broken' });
+    box.createSpan({ cls: 'wt-broken-k', text: '기록 끊김' });
+    box.createSpan({ cls: 'wt-broken-v', text: [lost ? `사라진 연결 ${lost}` : '', changed ? `다시 읽을 연결 ${changed}` : '', noIntent ? `의도 없는 문단 ${noIntent}` : ''].filter(Boolean).join(' · ') });
+    const b = box.createEl('button', { cls: 'wt-ok', text: '요청 복사' });
+    setTooltip(b, '이 노트의 기록을 고쳐 달라는 요청문을 복사함. 쓰는 에이전트에게 붙여 넣으면 됨');
+    b.onClickEvent(async () => {
+      const req = [`이 노트의 기록을 본문에 맞게 고쳐 줘(글은 고치지 않음): ${file.path}`,
+        `- 빠진 것 보기: node wt.js gaps "${file.path}" --all`,
+        lost ? `- 문장이 사라진 연결 ${lost}개: 지금 본문에서 같은 뜻의 문장을 찾아 wt.js links --set으로 다시 기록하고, 없으면 지움` : '',
+        changed ? `- 다시 읽을 연결 ${changed}개: 바뀐 문장과 그 연결이 여전히 맞는지 읽고, 맞으면 다시 기록하고 틀리면 고침` : '',
+        noIntent ? `- 의도 없는 문단 ${noIntent}개: wt.js paras로 문단을 보고 wt.js intent --set으로 의도를 기록` : ''].filter(Boolean).join('\n');
+      try { await navigator.clipboard.writeText(req); new Notice('요청문을 복사함'); } catch (e) { new Notice('복사하지 못함'); }
+    });
   }
 
   // 문서 지도 (2026-12-01 레이아웃): one row per paragraph, named by its recorded intent (else its first words),

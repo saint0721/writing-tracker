@@ -394,7 +394,12 @@
 .wt .wt-src-search { width: 100%; margin: 2px 0 6px; padding: 4px 8px; font-size: 0.9em; border: 1px solid var(--background-modifier-border); border-radius: 0; background: var(--background-primary); }
 .wt .wt-src-search:focus { border-color: var(--wt-accent); box-shadow: none; }
 .wt .wt-src-sub { margin-left: 8px; font-size: 0.8em; color: var(--text-faint); }
-.wt .wt-pin { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 4px 8px; border-left: 3px solid var(--wt-accent); background: var(--wt-tint); font-size: 0.88em; }
+.wt .wt-pin { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 4px 8px; border-left: 3px solid var(--wt-accent); background: var(--background-primary); font-size: 0.88em; }
 .wt .wt-pin-k { flex: none; color: var(--wt-accent); font-weight: 700; }
 .wt .wt-pin-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wt-ink); }
 .wt .wt-pin .wt-ok { flex: none; }
+
+/* 기록 끊김 strip (2026-12-01) */
+.wt .wt-broken { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; padding: 4px 8px; border-left: 3px solid var(--wt-accent); background: var(--background-primary); font-size: 0.86em; }
+.wt .wt-broken-k { flex: none; color: var(--wt-accent); font-weight: 700; }
+.wt .wt-broken-v { flex: 1; min-width: 0; color: var(--text-muted); }
