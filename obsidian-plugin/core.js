@@ -1182,4 +1182,12 @@ function exportCheck(text, rec) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { exportCheck, EXPORT_GROUPS, analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage };
+
+// ---------- review comments from a PDF (2026-12-03) ----------
+// rec.reviews: [{ id, page, type, author, comment, quote, at: sentence anchor, date }]. Each is found again in the
+// current text by its sentence anchor; changed = the sentence was rewritten since the comment was imported (고침).
+function reviewsFor(sents, rec) {
+  return ((rec && rec.reviews) || []).map((r) => { const m = r.at ? resolveSent(sents, r.at) : null; return { r, q: m ? m.s : null, changed: m ? m.changed : false }; });
+}
+
+if (typeof module !== 'undefined') module.exports = { reviewsFor, exportCheck, EXPORT_GROUPS, analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage };

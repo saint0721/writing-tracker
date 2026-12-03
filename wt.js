@@ -25,6 +25,7 @@
 //   node wt.js argdiff <note.md> [--since REF]  논증 diff: claims and links added, removed or changed since REF (default HEAD)
 //   node wt.js export  <note.md>              before PDF export: what breaks in the PDF (refs, citations, captions), what is unfinished
 //                                             (figure placeholders, TODO, open slots), and what to check (wiki links, bare URLs, claims without support)
+//   node wt.js reviews <note.md>              PDF review comments imported in Obsidian: each with its sentence, 그대로 / 고침 (rewritten since)
 //   add --json for machine output
 //
 // Intent records live outside the note, in <vault>/.wt/<note path>.json, anchored by paragraph text.
@@ -32,7 +33,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const yaml = require('js-yaml');
-const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage, exportCheck, EXPORT_GROUPS } = require('./obsidian-plugin/core.js');
+const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage, exportCheck, EXPORT_GROUPS, reviewsFor } = require('./obsidian-plugin/core.js');
 // LaTeX papers are read where they are; their records live in the paper repo's .wt/ (set in main)
 let TEX = false;
 const VAULT_DEFAULT = path.join(require('os').homedir(), 'Workspace', 'Obsidian');
@@ -664,6 +665,14 @@ function main() {
     const goneN = res.links.removed.filter((x) => x.gone).length;
     if (goneN) console.log(`\n문장이 지워져 함께 사라진 연결 ${goneN}`);
     sec('새 연결', res.links.added, (e) => `  ${relName(e.type)}: L${nq(e.a).line + 1} ${short(nq(e.a).text, 40)} → L${nq(e.b).line + 1} ${short(nq(e.b).text, 40)}`);
+    return;
+  }
+  if (cmd === 'reviews') {
+    const S = sentLinks(file, text), rows = reviewsFor(S.sents, S.rec);
+    if (json) return console.log(JSON.stringify(rows.map((x) => ({ id: x.r.id, page: x.r.page, type: x.r.type, author: x.r.author, comment: x.r.comment, quote: x.r.quote, line: x.q ? x.q.line + 1 : null, sentence: x.q ? x.q.text : null, state: x.changed ? '고침' : x.q ? '그대로' : '문장 못 찾음' }))));
+    const n = (f) => rows.filter(f).length;
+    console.log(`검토 의견 ${rows.length}: 그대로 ${n((x) => x.q && !x.changed)}, 고침 ${n((x) => x.changed)}, 문장 못 찾음 ${n((x) => !x.q)}`);
+    for (const x of rows) console.log(`  ${x.r.id} [${x.changed ? '고침' : x.q ? '그대로' : '못 찾음'}] ${x.q ? 'L' + (x.q.line + 1) : '—'} ${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}: ${x.r.comment || '(의견 없음)'}${x.r.quote ? `\n      “${short(x.r.quote, 70)}”` : ''}`);
     return;
   }
   if (cmd === 'export') {

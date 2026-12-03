@@ -303,6 +303,8 @@
 .wt-paper-s { cursor: pointer; }
 .wt-paper-s:hover { background: var(--background-modifier-hover); }
 .wt-pdf { background: var(--background-secondary); padding: 0 16px 16px !important; overflow: auto; }
+/* the PDF view sits outside .wt, so it needs the accent too (its marks were drawn transparent without it) */
+.wt-pdf { --wt-accent: var(--srp-accent-strong, var(--interactive-accent)); }
 .wt-pdf-bar { position: sticky; top: 0; left: 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 8px 0; background: var(--background-secondary); }
 .wt-pdf-z { min-width: 3.5em; text-align: center; font-size: var(--font-ui-small); color: var(--text-muted); }
 .wt-pdf-box { position: relative; margin: 0 auto 12px; box-shadow: 0 0 0 1px var(--background-modifier-border); background: white; cursor: default; }
@@ -435,3 +437,5 @@
 /* off-screen copy of a note laid out at the PDF text width (section page measure) */
 .wt-page-measure { position: fixed; left: -20000px; top: 0; width: var(--wt-measure-width); visibility: hidden; pointer-events: none; }
 .wt-page-measure > .markdown-preview-view { width: var(--wt-measure-width); max-width: none; margin: 0; padding: 0; font-size: var(--wt-measure-font, inherit); }
+
+.wt-review.is-fixed .wt-export-kind { color: var(--text-success, var(--color-green)); }

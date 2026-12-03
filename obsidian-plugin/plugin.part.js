@@ -449,6 +449,18 @@ class TrackerView extends ItemView {
       const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf, g.ext).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
       this.plugin.unprovedBlock(box, un, (k) => { const q = g.sents[Number(k)]; this.plugin.jump(file, q.line, false, q.from); });
     }
+    // PDF review comments on this sentence (imported with the command; kept in the record)
+    const revs = reviewsFor(g.sents, this.last.rec).filter((x) => x.q && x.q.i === s.i);
+    if (revs.length) {
+      const rb = this.block(`검토 의견 ${revs.length}`, box);
+      for (const x of revs) {
+        const r = rb.createDiv({ cls: 'wt-row wt-rel' });
+        r.createSpan({ cls: 'wt-tag', text: x.changed ? '고침' : '그대로' });
+        const body = r.createDiv({ cls: 'wt-rel-body' });
+        body.createDiv({ cls: 'wt-line', text: `${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
+        if (x.r.quote) body.createDiv({ cls: 'wt-why', text: '“' + x.r.quote + '”' });
+      }
+    }
   }
 
   // 기록 끊김 (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
@@ -657,6 +669,31 @@ class ExportCheckModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+// PDF review comments of a note: each with its sentence (고침 when the sentence was rewritten since, 그대로 when not,
+// 문장 못 찾음 when it is gone); a row goes to the sentence.
+class ReviewModal extends Modal {
+  constructor(app, plugin, file, rows, title) { super(app); this.plugin = plugin; this.file = file; this.rows = rows; this.title = title; }
+  onOpen() {
+    const { contentEl, titleEl } = this;
+    titleEl.setText(this.title || 'PDF 검토 의견');
+    contentEl.addClass('wt-export');
+    const n = (f) => this.rows.filter(f).length;
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.rows.length ? `의견 ${this.rows.length} · 그대로 ${n((x) => x.q && !x.changed)} · 고침 ${n((x) => x.changed)} · 문장 못 찾음 ${n((x) => !x.q)}` : 'PDF에 검토 의견이 없음' });
+    for (const x of this.rows) {
+      const row = contentEl.createDiv({ cls: 'wt-export-row wt-review' + (x.changed ? ' is-fixed' : '') });
+      row.createSpan({ cls: 'wt-export-line', text: x.q ? 'L' + (x.q.line + 1) : '—' });
+      row.createSpan({ cls: 'wt-export-kind', text: x.changed ? '고침' : x.q ? '그대로' : '못 찾음' });
+      const body = row.createDiv({ cls: 'wt-export-msg' });
+      body.createDiv({ text: `${x.r.id} · ${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
+      if (x.r.quote) body.createDiv({ cls: 'wt-why', text: '“' + x.r.quote + '”' });
+      if (x.q) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.q.line, false, x.q.from); });
+    }
+    const bar = contentEl.createDiv({ cls: 'modal-button-container' });
+    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
 class PaperSuggest extends SuggestModal {
   constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('논문 고르기'); }
   getSuggestions(q) { return this.plugin.papers().filter((x) => (x.name + x.main).toLowerCase().includes(q.toLowerCase())); }
@@ -811,7 +848,7 @@ class PdfView extends ItemView {
         const h = Math.hypot(it.transform[2], it.transform[3]) * scale, w = it.width * scale;
         if (/^\s*\d{3}\s*$/.test(it.str)) { (this.lineNos[n] = this.lineNos[n] || []).push({ x, y: y - h, w, h }); continue; }
         const t = normLetters(it.str), ta = normAlnum(it.str); if (!ta) continue;
-        this.items.push({ n, x, y: y - h, w, h, n0: norm.length, n1: norm.length + t.length, a0: alnum.length, a1: alnum.length + ta.length }); norm += t; alnum += ta;
+        this.items.push({ n, x, y: y - h, w, h, s: it.str, n0: norm.length, n1: norm.length + t.length, a0: alnum.length, a1: alnum.length + ta.length }); norm += t; alnum += ta;
       }
       // only text is clickable: a click on blank space or inside an image does nothing, and the pointer shows over text
       const at = (e) => { const r = box.getBoundingClientRect(); return [(e.clientX - r.left) / this.zoom, (e.clientY - r.top) / this.zoom]; };
@@ -917,6 +954,43 @@ class PdfView extends ItemView {
     const cap = this.captionNear(n, x, y);
     if (cap) return pick(cap);
     new Notice('이 자리는 원고 문장과 맞추지 못함');
+  }
+  // review comments in the PDF (sticky notes, highlights, underlines, strike-outs, text boxes), each with the
+  // sentence it sits on: the sentence holding most of the marked text, or for a note pinned to a point, the nearest text
+  async readReviews() {
+    const out = [], kinds = { Text: '메모', FreeText: '글상자', Highlight: '강조', Underline: '밑줄', StrikeOut: '취소선', Squiggly: '물결' };
+    const keyAt = (it) => { const at = it.n0 + Math.floor((it.n1 - it.n0) / 2); let best = null; for (const [k, r] of this.ranges) if (r.sp === 'l' && at >= r.a && at < r.b && (!best || r.a > best[1])) best = [k, r.a]; return best ? best[0] : null; };
+    for (const b of this.boxes || []) {
+      let anns = []; try { anns = await b.page.getAnnotations(); } catch (e) { continue; }
+      const vp = b.page.getViewport({ scale: b.scale });
+      for (const a of anns) {
+        if (!kinds[a.subtype]) continue;
+        const comment = ((a.contentsObj && a.contentsObj.str) || a.contents || '').trim(), author = ((a.titleObj && a.titleObj.str) || a.title || '').trim();
+        // marked areas in PDF units: quadPoints (flat 8 numbers per area, or lists of 4 points), else the rectangle
+        let areas = [];
+        const qp = a.quadPoints;
+        if (qp && qp.length) {
+          if (typeof qp[0] === 'number') { for (let k = 0; k + 7 < qp.length; k += 8) { const xs = [qp[k], qp[k + 2], qp[k + 4], qp[k + 6]], ys = [qp[k + 1], qp[k + 3], qp[k + 5], qp[k + 7]]; areas.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); } }
+          else for (const q of qp) { const xs = q.map((p) => p.x), ys = q.map((p) => p.y); areas.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); }
+        }
+        if (!areas.length && a.rect) areas = [a.rect];
+        const boxes = areas.map((r) => { const v = vp.convertToViewportRectangle(r); return { x0: Math.min(v[0], v[2]), x1: Math.max(v[0], v[2]), y0: Math.min(v[1], v[3]), y1: Math.max(v[1], v[3]) }; });
+        let hit = this.items.filter((it) => it.n === b.n && boxes.some((r) => it.x + it.w > r.x0 && it.x < r.x1 && it.y + it.h > r.y0 + 1 && it.y < r.y1 - 1));
+        if (!hit.length && boxes.length) {   // a note pinned beside the text: the nearest text on the page
+          const c = boxes[0], cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2;
+          // distance to the item's box (not its middle), and only text that belongs to a sentence, within 60px
+          const dist = (it) => Math.hypot(Math.max(0, it.x - cx, cx - it.x - it.w), Math.max(0, it.y - cy, cy - it.y - it.h));
+          const near = this.items.filter((it) => it.n === b.n && dist(it) < 60).sort((p, q) => dist(p) - dist(q)).find((it) => keyAt(it));
+          if (near) hit = [near];
+        }
+        const votes = new Map(); for (const it of hit) { const k = keyAt(it); if (k) votes.set(k, (votes.get(k) || 0) + (it.n1 - it.n0)); }
+        const key = [...votes.entries()].sort((p, q) => q[1] - p[1])[0];
+        const quote = a.subtype === 'Text' ? '' : hit.map((it) => it.s).join('').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (!comment && !quote) continue;
+        out.push({ page: b.n, type: kinds[a.subtype], author, comment, quote, i: key ? Number(key[0].split('#').pop()) : null, date: a.modificationDate || '' });
+      }
+    }
+    return out;
   }
   // the note beside the PDF, at the clicked sentence (opened in a split when it is not open yet)
   async openNoteAt(i) {
@@ -1077,6 +1151,18 @@ module.exports = class WritingTracker extends Plugin {
       if (!checking) this.openNotePdf(v.file);
       return true;
     } });
+    this.addCommand({ id: 'import-pdf-reviews', name: 'Import review comments from this note\'s PDF', checkCallback: (checking) => {
+      const v = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!v || !v.file) return false;
+      if (!checking) this.importReviews(v.file);
+      return true;
+    } });
+    this.addCommand({ id: 'show-reviews', name: 'Show review comments of this note', checkCallback: (checking) => {
+      const v = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!v || !v.file) return false;
+      if (!checking) this.showReviews(v.file);
+      return true;
+    } });
     this.addCommand({ id: 'export-glossary', name: 'Export glossary of the current note', callback: async () => {
       if (!this.file) return; const a = analyzeNote(this.app, this.file, await this.app.vault.cachedRead(this.file)); this.exportGlossary(this.file, a);
     } });
@@ -1097,6 +1183,34 @@ module.exports = class WritingTracker extends Plugin {
     if (!leaf) leaf = this.app.workspace.getLeaf('split', 'vertical');
     await leaf.setViewState({ type: PDF_VIEW, state: { pdf, note: file.path } });
     this.app.workspace.revealLeaf(leaf);
+  }
+
+  // Review comments: read from the note's exported PDF (opened beside it), anchored to their sentences, and kept in the
+  // note's record (rec.reviews) — the note's text is not touched. A comment imported again is not duplicated.
+  async importReviews(file) {
+    await this.openNotePdf(file);
+    const leaf = this.app.workspace.getLeavesOfType(PDF_VIEW).find((l) => l.view.note === file.path); if (!leaf) return;
+    const view = leaf.view;
+    for (let k = 0; k < 60 && !(view.ranges && view.ranges.size); k++) await new Promise((r) => setTimeout(r, 250));
+    const found = await view.readReviews();
+    const text = await this.app.vault.cachedRead(file), sents = this.graph(file.path, text).sents;
+    const rec = await this.readRec(file); rec.reviews = rec.reviews || [];
+    const same = (r, f) => r.page === f.page && r.type === f.type && r.comment === f.comment && r.quote === f.quote;
+    let added = 0, next = rec.reviews.reduce((m, r) => Math.max(m, Number(String(r.id).slice(1)) || 0), 0);
+    for (const f of found) {
+      if (rec.reviews.some((r) => same(r, f))) continue;
+      const q = f.i != null ? sents[f.i] : null;
+      rec.reviews.push({ id: 'R' + (++next), page: f.page, type: f.type, author: f.author, comment: f.comment, quote: f.quote, at: q ? sAnchorOf(q) : null, date: f.date, imported: new Date().toISOString().slice(0, 16) });
+      added++;
+    }
+    if (added) { const fs = require('fs'), p = this.recFile(file.path); fs.mkdirSync(require('path').dirname(p), { recursive: true }); rec.updated = new Date().toISOString().slice(0, 16); fs.writeFileSync(p, JSON.stringify(rec, null, 1) + '\n'); this.graphs.delete(file.path); }
+    new Notice(`PDF 검토 의견 ${found.length}개 중 새 의견 ${added}개를 기록함`);
+    this.showReviews(file, `PDF 검토 의견 (새 의견 ${added})`);
+  }
+  async showReviews(file, title) {
+    const text = await this.app.vault.cachedRead(file), sents = this.graph(file.path, text).sents;
+    const rows = reviewsFor(sents, await this.readRec(file));
+    new ReviewModal(this.app, this, file, rows, title).open();
   }
 
   // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
