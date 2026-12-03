@@ -1848,8 +1848,8 @@ class ExportCheckModal extends Modal {
       }
     }
     // review copy: the PDF gets an appendix (claims and their support, gaps) from a temporary copy of the note
-    new Setting(contentEl).setName('검토용 부록 포함')
-      .setDesc(this.canAppendix ? '주장과 받침, 비어 있는 부분을 문서 끝 부록으로 붙여 "(검토본)" PDF로 내보냄. 노트는 그대로임. 제출본에는 끄기.' : '연결 기록이 있는 노트에서만 쓸 수 있음.')
+    new Setting(contentEl).setName('검토용 표시 포함')
+      .setDesc(this.canAppendix ? '주장마다 상태와 받침이 있는 곳을 그 문장 옆 여백에, 빈칸은 그 줄 옆에 작게 적어 "(검토본)" PDF로 내보냄. 노트는 그대로임. 제출본에는 끄기.' : '연결 기록이 있는 노트에서만 쓸 수 있음.')
       .addToggle((t) => t.setValue(false).setDisabled(!this.canAppendix).onChange((v) => { this.appendix = v; }));
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
     const go = bar.createEl('button', { cls: 'mod-cta', text: 'PDF로 내보내기' });
@@ -2461,48 +2461,48 @@ module.exports = class WritingTracker extends Plugin {
     new ExportCheckModal(this.app, this, file, items, pages, canAppendix).open();
   }
 
-  // The review appendix: every claim (by section) with its kind, state and where its support is, then the claims
-  // short of support and the open slots. Plain Markdown tables, so the theme prints them like any table.
-  reviewAppendix(file, text, rec) {
+  // The review copy's text: after each claim sentence a margin note (<span class="wt-rv">) with its state and where its
+  // support is, and beside each open slot's line what goes there. Inserted from the end of each line backwards, so the
+  // offsets of the sentences recorded for that line stay right.
+  reviewMarked(file, text, rec) {
     const g = this.graph(file.path, text); if (!g.recorded) return null;
-    const cell = (t) => plain(String(t || '')).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
-    const cut = (t, n) => { t = cell(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '/');
     const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type })));
     const rows = claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext);
-    const where = (st) => {
-      const ev = (st.evidence || []).map((n) => g.sents[Number(String(n.key).slice(1))]).filter(Boolean);
-      if (!ev.length) return '';
-      const q = ev[0];
-      return cut((q.head ? q.head + ': ' : '') + q.text, 70) + (ev.length > 1 ? ` 외 ${ev.length - 1}` : '');
-    };
-    const out = ['', '---', '', '## 부록: 논증 지도 (검토용)', '이 부록은 검토용 사본에만 들어감. 주장마다 무엇에 기대는지와, 아직 받침이 부족하거나 비어 있는 곳을 모았음.', ''];
-    // three columns, so none is narrow enough to break a word; a section's name only on its first row
-    out.push('표: 절별 주장과 받침 {#tab:wt-claims}', '', '| 절 | 주장 (종류) | 상태와 받침 |', '|---|---|---|');
-    let lastHead = null;
+    const lines = text.split('\n'), at = new Map();
+    const put = (line, ch, html) => { if (!at.has(line)) at.set(line, []); at.get(line).push({ ch, html }); };
     for (const r of rows) {
-      const head = r.q.head || '', show = head !== lastHead ? cut(head, 24) : ''; lastHead = head;
-      const sup = r.st.state === '갖춤' ? (where(r.st) || cell(r.st.note)) : cell(r.st.note);
-      out.push(`| ${show} | ${cut(r.q.text, 90)} (${r.kind}) | **${r.st.state}** · ${sup} |`);
+      const q = r.q; if (q.kind !== 'text') continue;
+      const L = lines[q.line] || ''; if (/^\s*\|/.test(L)) continue;             // table rows have no room
+      const ev = (r.st.evidence || []).map((n) => g.sents[Number(String(n.key).slice(1))]).filter(Boolean);
+      const heads = [...new Set(ev.map((z) => z.head).filter(Boolean))];
+      let note;
+      if (r.st.state === '갖춤') note = ev.length ? `근거: ${heads.slice(0, 2).join(', ') || '이 절'}${heads.length > 2 ? ` 외 ${heads.length - 2}` : ''}` : r.st.note;
+      else note = r.st.note;
+      const cls = r.st.state === '부족' ? 'wt-rv is-weak' : r.st.state === '예정' ? 'wt-rv is-planned' : 'wt-rv';
+      put(q.line, q.to, `<span class="${cls}"><b>${esc(r.st.state)}</b> · ${esc(note)}</span>`);
     }
-    const weak = rows.filter((r) => r.st.state === '부족');
-    out.push('', `### 받침이 부족한 주장 ${weak.length}`);
-    if (weak.length) for (const r of weak) out.push(`- ${cut(r.q.head || '', 24)}: ${cut(r.q.text, 110)} (${cell(r.st.note)})`); else out.push('- 없음.');
-    const slots = ((rec && rec.slots) || []).filter((z) => !z.fill);
-    out.push('', `### 비어 있는 부분 ${slots.length}`);
-    if (slots.length) for (const z of slots) out.push(`- ${cell(z.desc)} (${z.state || '미착수'}${z.source ? ', ' + cell(z.source) : ''})`); else out.push('- 없음.');
-    return out.join('\n') + '\n';
+    for (const z of (rec && rec.slots) || []) if (!z.fill && z.line && lines[z.line - 1] != null) put(z.line - 1, lines[z.line - 1].length, `<span class="wt-rv is-slot"><b>빈칸</b> · ${esc(z.desc)}</span>`);
+    for (const [ln, xs] of at) {
+      let L = lines[ln];
+      for (const x of xs.sort((a, b) => b.ch - a.ch)) L = L.slice(0, x.ch) + x.html + L.slice(x.ch);
+      lines[ln] = L;
+    }
+    return lines.join('\n');
   }
 
-  // Export the note with the appendix: a temporary copy beside it ("<name> (검토본)"), exported with Obsidian's own
+  // Export the note with the margin notes: a temporary copy beside it ("<name> (검토본)"), exported with Obsidian's own
   // Export to PDF, then removed once the export is done or cancelled; the note itself is never changed.
   async exportReviewCopy(file) {
     const text = await this.app.vault.read(file);
-    const appendix = this.reviewAppendix(file, text, await this.readRec(file));
-    if (!appendix) { new Notice('연결 기록이 없어 부록을 만들 수 없음'); return; }
+    const marked = this.reviewMarked(file, text, await this.readRec(file));
+    if (!marked) { new Notice('연결 기록이 없어 검토용 표시를 만들 수 없음'); return; }
     const dir = file.parent && file.parent.path !== '/' ? file.parent.path + '/' : '';
     const path = dir + file.basename + ' (검토본).md';
     const old = this.app.vault.getAbstractFileByPath(path); if (old) await this.app.vault.delete(old);
-    const tmp = await this.app.vault.create(path, text.replace(/\s*$/, '\n') + appendix);
+    const tmp = await this.app.vault.create(path, marked);
+    // the copy's own cssclass makes room in the right margin for the notes (official frontmatter API, copy only)
+    await this.app.fileManager.processFrontMatter(tmp, (fm) => { const c = fm.cssclasses; fm.cssclasses = (Array.isArray(c) ? c : c ? [c] : []).concat('wt-review'); });
     const back = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === file);
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.openFile(tmp, { state: { mode: 'preview' } });

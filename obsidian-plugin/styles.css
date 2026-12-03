@@ -439,3 +439,20 @@
 .wt-page-measure > .markdown-preview-view { width: var(--wt-measure-width); max-width: none; margin: 0; padding: 0; font-size: var(--wt-measure-font, inherit); }
 
 .wt-review.is-fixed .wt-export-kind { color: var(--text-success, var(--color-green)); }
+
+/* Review copy (검토본): margin notes beside the claims. The text column gives up the right fifth of the page, and each
+   note floats into it at the height of its sentence (Tufte-style sidenotes). Inside boxes, tables and lists that would
+   clip it, the note stays in the text as a small line. */
+.markdown-preview-view.wt-review { padding-right: 27%; }
+.wt-review .wt-rv {
+  float: right; clear: right; width: 23%; margin-right: -27%; margin-top: 0.15em;
+  padding-left: 6px; border-left: 2px solid var(--wt-accent, var(--interactive-accent));
+  font-size: 0.68em; line-height: 1.35; font-style: normal; font-weight: normal; text-indent: 0; text-align: left;
+  color: var(--text-muted);
+  --wt-accent: var(--srp-accent-strong, var(--interactive-accent));
+}
+.wt-review .wt-rv b { font-weight: 600; color: var(--text-normal); }
+.wt-review .wt-rv.is-weak { border-left-color: var(--text-error); }
+.wt-review .wt-rv.is-weak b { color: var(--text-error); }
+.wt-review .wt-rv.is-planned, .wt-review .wt-rv.is-slot { border-left-style: dashed; }
+.wt-review .callout .wt-rv, .wt-review td .wt-rv { float: none; display: block; width: auto; margin: 0.2em 0 0; }
