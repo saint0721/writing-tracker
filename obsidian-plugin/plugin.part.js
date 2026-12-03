@@ -3,7 +3,7 @@
 // setup/payoff coverage, lines to re-check after a definition or source changes, term and number
 // consistency, required links, unsupported strong claims, undefined first mentions, and lines
 // changed since a saved checkpoint.
-const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, Modal, MarkdownRenderer, Component, loadPdfJs } = require('obsidian');
+const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, Modal, MarkdownRenderer, Component, loadPdfJs, normalizePath } = require('obsidian');
 const PAPER_VIEW = 'writing-tracker-paper', PDF_VIEW = 'writing-tracker-pdf';
 
 const VIEW = 'writing-tracker-view';
@@ -623,7 +623,7 @@ const TEX_ENV = () => Object.assign({}, process.env, { PATH: `/opt/homebrew/bin:
 // Before PDF export (2026-12-03): what breaks in the PDF, what is unfinished, what to check; a row jumps to its line,
 // and a button goes on to Obsidian's own Export to PDF.
 class ExportCheckModal extends Modal {
-  constructor(app, plugin, file, items, pages) { super(app); this.plugin = plugin; this.file = file; this.items = items; this.pages = pages; }
+  constructor(app, plugin, file, items, pages, canAppendix) { super(app); this.plugin = plugin; this.file = file; this.items = items; this.pages = pages; this.canAppendix = canAppendix; this.appendix = false; }
   onOpen() {
     const { contentEl, titleEl } = this;
     titleEl.setText('PDF 내보내기 전 점검');
@@ -656,10 +656,15 @@ class ExportCheckModal extends Modal {
         if (x.line != null) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
       }
     }
+    // review copy: the PDF gets an appendix (claims and their support, gaps) from a temporary copy of the note
+    new Setting(contentEl).setName('검토용 부록 포함')
+      .setDesc(this.canAppendix ? '주장과 받침, 비어 있는 부분을 문서 끝 부록으로 붙여 "(검토본)" PDF로 내보냄. 노트는 그대로임. 제출본에는 끄기.' : '연결 기록이 있는 노트에서만 쓸 수 있음.')
+      .addToggle((t) => t.setValue(false).setDisabled(!this.canAppendix).onChange((v) => { this.appendix = v; }));
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
     const go = bar.createEl('button', { cls: 'mod-cta', text: 'PDF로 내보내기' });
     go.onClickEvent(async () => {
       this.close();
+      if (this.appendix) return this.plugin.exportReviewCopy(this.file);
       const leaf = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === this.file);
       if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
       this.app.commands.executeCommandById('workspace:export-pdf');
@@ -1232,7 +1237,68 @@ module.exports = class WritingTracker extends Plugin {
       if (pages.totalBudget && pages.total > pages.totalBudget) items.push({ line: 0, group: '확인', kind: '분량', msg: `전체 약 ${pages.total.toFixed(1)}쪽, 목표 ${pages.totalBudget}쪽을 넘음` });
     } catch (e) { console.error('writing-tracker: section pages', e); }
     items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
-    new ExportCheckModal(this.app, this, file, items, pages).open();
+    let canAppendix = false; try { canAppendix = this.graph(file.path, text).recorded; } catch (e) {}
+    new ExportCheckModal(this.app, this, file, items, pages, canAppendix).open();
+  }
+
+  // The review appendix: every claim (by section) with its kind, state and where its support is, then the claims
+  // short of support and the open slots. Plain Markdown tables, so the theme prints them like any table.
+  reviewAppendix(file, text, rec) {
+    const g = this.graph(file.path, text); if (!g.recorded) return null;
+    const cell = (t) => plain(String(t || '')).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+    const cut = (t, n) => { t = cell(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type })));
+    const rows = claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext);
+    const where = (st) => {
+      const ev = (st.evidence || []).map((n) => g.sents[Number(String(n.key).slice(1))]).filter(Boolean);
+      if (!ev.length) return '';
+      const q = ev[0];
+      return cut((q.head ? q.head + ': ' : '') + q.text, 70) + (ev.length > 1 ? ` 외 ${ev.length - 1}` : '');
+    };
+    const out = ['', '---', '', '## 부록: 논증 지도 (검토용)', '이 부록은 검토용 사본에만 들어감. 주장마다 무엇에 기대는지와, 아직 받침이 부족하거나 비어 있는 곳을 모았음.', ''];
+    // three columns, so none is narrow enough to break a word; a section's name only on its first row
+    out.push('표: 절별 주장과 받침 {#tab:wt-claims}', '', '| 절 | 주장 (종류) | 상태와 받침 |', '|---|---|---|');
+    let lastHead = null;
+    for (const r of rows) {
+      const head = r.q.head || '', show = head !== lastHead ? cut(head, 24) : ''; lastHead = head;
+      const sup = r.st.state === '갖춤' ? (where(r.st) || cell(r.st.note)) : cell(r.st.note);
+      out.push(`| ${show} | ${cut(r.q.text, 90)} (${r.kind}) | **${r.st.state}** · ${sup} |`);
+    }
+    const weak = rows.filter((r) => r.st.state === '부족');
+    out.push('', `### 받침이 부족한 주장 ${weak.length}`);
+    if (weak.length) for (const r of weak) out.push(`- ${cut(r.q.head || '', 24)}: ${cut(r.q.text, 110)} (${cell(r.st.note)})`); else out.push('- 없음.');
+    const slots = ((rec && rec.slots) || []).filter((z) => !z.fill);
+    out.push('', `### 비어 있는 부분 ${slots.length}`);
+    if (slots.length) for (const z of slots) out.push(`- ${cell(z.desc)} (${z.state || '미착수'}${z.source ? ', ' + cell(z.source) : ''})`); else out.push('- 없음.');
+    return out.join('\n') + '\n';
+  }
+
+  // Export the note with the appendix: a temporary copy beside it ("<name> (검토본)"), exported with Obsidian's own
+  // Export to PDF, then removed once the export is done or cancelled; the note itself is never changed.
+  async exportReviewCopy(file) {
+    const text = await this.app.vault.read(file);
+    const appendix = this.reviewAppendix(file, text, await this.readRec(file));
+    if (!appendix) { new Notice('연결 기록이 없어 부록을 만들 수 없음'); return; }
+    const dir = file.parent && file.parent.path !== '/' ? file.parent.path + '/' : '';
+    const path = dir + file.basename + ' (검토본).md';
+    const old = this.app.vault.getAbstractFileByPath(path); if (old) await this.app.vault.delete(old);
+    const tmp = await this.app.vault.create(path, text.replace(/\s*$/, '\n') + appendix);
+    const back = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === file);
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.openFile(tmp, { state: { mode: 'preview' } });
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    await new Promise((r) => setTimeout(r, 800));
+    this.app.commands.executeCommandById('workspace:export-pdf');
+    const t0 = Date.now();
+    const done = async () => {
+      // the export window, the save dialog and the print run are over (or ten minutes passed)
+      const busy = document.querySelector('.modal-container') || document.querySelector('body > .print');
+      if (busy && Date.now() - t0 < 600000) return void setTimeout(done, 2000);
+      try { leaf.detach(); } catch (e) {}
+      const f = this.app.vault.getAbstractFileByPath(path); if (f) await this.app.vault.delete(f);
+      if (back) this.app.workspace.setActiveLeaf(back, { focus: true });
+    };
+    setTimeout(done, 3000);
   }
 
   // The PDF export's text box in CSS px: page size, margins and downscale from the export settings, @page rules and
