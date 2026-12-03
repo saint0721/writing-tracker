@@ -676,6 +676,11 @@ function main() {
           if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${short(r.q.text, 50)} — ${r.st.note}` });
       }
     } catch (e) { if (process.env.WT_DEBUG) console.error(e); /* a note without records: text checks only */ }
+    // page budget (track_budget): the CLI cannot lay the note out, so it uses the character estimate; the Obsidian command measures
+    if (a && a.budget) {
+      for (const x of a.budget.per) if (x.budget != null && x.pages > x.budget) items.push({ line: 0, group: '확인', kind: '분량', msg: `${x.name}: 글자 수로 약 ${x.pages.toFixed(1)}쪽, 목표 ${x.budget}쪽 (정확한 값은 Obsidian 명령)` });
+      if (a.budget.totalBudget && a.budget.total > a.budget.totalBudget) items.push({ line: 0, group: '확인', kind: '분량', msg: `전체 글자 수로 약 ${a.budget.total.toFixed(1)}쪽, 목표 ${a.budget.totalBudget}쪽` });
+    }
     items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
     if (json) return console.log(JSON.stringify(items.map((x) => Object.assign({}, x, { line: x.line + 1 }))));
     const n = (g) => items.filter((x) => x.group === g).length;

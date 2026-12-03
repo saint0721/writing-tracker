@@ -430,3 +430,8 @@
 .wt-export-line { flex: 0 0 3.2em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .wt-export-kind { flex: 0 0 5.5em; color: var(--text-muted); }
 .wt-export-msg { flex: 1; }
+
+.wt-export-row.is-over .wt-export-line { color: var(--text-error); font-weight: var(--font-semibold); }
+/* off-screen copy of a note laid out at the PDF text width (section page measure) */
+.wt-page-measure { position: fixed; left: -20000px; top: 0; width: var(--wt-measure-width); visibility: hidden; pointer-events: none; }
+.wt-page-measure > .markdown-preview-view { width: var(--wt-measure-width); max-width: none; margin: 0; padding: 0; font-size: var(--wt-measure-font, inherit); }

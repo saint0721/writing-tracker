@@ -3,7 +3,7 @@
 // setup/payoff coverage, lines to re-check after a definition or source changes, term and number
 // consistency, required links, unsupported strong claims, undefined first mentions, and lines
 // changed since a saved checkpoint.
-const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, Modal, loadPdfJs } = require('obsidian');
+const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, Modal, MarkdownRenderer, Component, loadPdfJs } = require('obsidian');
 const PAPER_VIEW = 'writing-tracker-paper', PDF_VIEW = 'writing-tracker-pdf';
 
 const VIEW = 'writing-tracker-view';
@@ -1794,7 +1794,7 @@ const TEX_ENV = () => Object.assign({}, process.env, { PATH: `/opt/homebrew/bin:
 // Before PDF export (2026-12-03): what breaks in the PDF, what is unfinished, what to check; a row jumps to its line,
 // and a button goes on to Obsidian's own Export to PDF.
 class ExportCheckModal extends Modal {
-  constructor(app, plugin, file, items) { super(app); this.plugin = plugin; this.file = file; this.items = items; }
+  constructor(app, plugin, file, items, pages) { super(app); this.plugin = plugin; this.file = file; this.items = items; this.pages = pages; }
   onOpen() {
     const { contentEl, titleEl } = this;
     titleEl.setText('PDF 내보내기 전 점검');
@@ -1812,6 +1812,19 @@ class ExportCheckModal extends Modal {
         row.createSpan({ cls: 'wt-export-kind', text: x.kind });
         row.createSpan({ cls: 'wt-export-msg', text: x.msg });
         row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
+      }
+    }
+    // 분량: pages per ## section, measured by laying the note out at the PDF export's page width
+    if (this.pages && this.pages.per.length) {
+      const P = this.pages, sec = contentEl.createDiv({ cls: 'wt-export-group is-pages' });
+      sec.createDiv({ cls: 'wt-export-head', text: `분량 약 ${P.total.toFixed(1)}쪽` + (P.totalBudget ? ` / 목표 ${P.totalBudget}쪽` : '') })
+        .createSpan({ cls: 'wt-export-help', text: ' PDF 설정의 쪽 크기·여백·배율로 잰 값 (쪽 나눔 규칙은 빼고 잼)' });
+      for (const x of P.per) {
+        const row = sec.createDiv({ cls: 'wt-export-row' + (x.budget != null && x.pages > x.budget ? ' is-over' : '') });
+        row.createSpan({ cls: 'wt-export-line', text: x.pages.toFixed(1) + '쪽' });
+        row.createSpan({ cls: 'wt-export-kind', text: x.budget != null ? '목표 ' + x.budget : '' });
+        row.createSpan({ cls: 'wt-export-msg', text: x.name });
+        if (x.line != null) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
       }
     }
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
@@ -1925,15 +1938,17 @@ class PaperView extends ItemView {
 // The compiled PDF, read from where latexmk wrote it and drawn with Obsidian's own pdf.js (no copy in the vault).
 // Pinch (ctrl+wheel) zooms. The PDF's text is matched to the .tex sentences (letters only), so clicking the PDF
 // selects that sentence in the paper view, and the current sentence and its links are marked on the pages.
-const normLetters = (t) => t.toLowerCase().replace(/\[cite\]/g, '').replace(/[^a-z]/g, '');
-const normAlnum = (t) => t.toLowerCase().replace(/\[cite\]/g, '').replace(/[^a-z0-9]/g, '');  // table rows: mostly numbers
+// letters only (Latin and Hangul syllables): what survives typesetting in both the source and the PDF
+const normLetters = (t) => t.toLowerCase().replace(/\[cite\]/g, '').replace(/[^a-z\uac00-\ud7a3]/g, '');
+const normAlnum = (t) => t.toLowerCase().replace(/\[cite\]/g, '').replace(/[^a-z0-9\uac00-\ud7a3]/g, '');  // table rows: mostly numbers
 class PdfView extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; this.pdf = null; this.zoom = 1; }
   getViewType() { return PDF_VIEW; }
   getDisplayText() { return this.pdf ? px().basename(this.pdf) : 'PDF'; }
   getIcon() { return 'file'; }
-  getState() { return { pdf: this.pdf }; }
-  async setState(st, res) { this.pdf = st.pdf; this.watchPdf(); await this.render(); return super.setState(st, res); }
+  // a LaTeX paper's PDF, or (note set) a PDF exported from an Obsidian note: clicks then go to the note's sentences
+  getState() { return { pdf: this.pdf, note: this.note || null }; }
+  async setState(st, res) { this.pdf = st.pdf; this.note = st.note || null; this.watchPdf(); await this.render(); return super.setState(st, res); }
   watchPdf() {
     if (this.watcher) this.watcher.close();
     try { this.watcher = fsx().watch(px().dirname(this.pdf), (ev, name) => { if (name !== px().basename(this.pdf)) return; clearTimeout(this.rt); this.rt = setTimeout(async () => { const st = this.contentEl.scrollTop, sl = this.contentEl.scrollLeft; await this.render(); this.contentEl.scrollTop = st; this.contentEl.scrollLeft = sl; }, 1500); }); } catch (e) { this.watcher = null; }
@@ -1959,7 +1974,7 @@ class PdfView extends ItemView {
   }
   async render() {
     const el = this.contentEl; el.empty(); el.addClass('wt-pdf');
-    if (!this.pdf || !fsx().existsSync(this.pdf)) { el.createDiv({ cls: 'wt-empty', text: 'PDF가 없음: 먼저 컴파일' }); return; }
+    if (!this.pdf || !fsx().existsSync(this.pdf)) { el.createDiv({ cls: 'wt-empty', text: this.note ? 'PDF가 없음: 노트를 다시 내보낸 뒤 열기' : 'PDF가 없음: 먼저 컴파일' }); return; }
     // no toolbar: pinch to zoom, click a sentence for its links (shown in the 추적 panel)
     this.zbar = null;
     const pdfjs = await loadPdfJs();
@@ -2001,6 +2016,7 @@ class PdfView extends ItemView {
   // their letters; table rows (mostly numbers) by letters and digits, in order, after their table's caption.
   index() {
     this.ranges = new Map(); this.sents = new Map();
+    if (this.note) return this.indexNote();
     const main = this.main, dir = px().dirname(main);
     let files = [main]; try { files = files.concat(texInputs(fsx().readFileSync(main, 'utf8')).map((f) => px().join(dir, f)).filter((f) => fsx().existsSync(f))); } catch (e) {}
     const toA = (n) => { const it = this.items.find((x) => x.n1 > n); return it ? it.a0 : 0; };
@@ -2031,6 +2047,23 @@ class PdfView extends ItemView {
       for (let k = 0; k + 1 < list.length; k++) if (list[k].b > list[k + 1].a) list[k].b = list[k + 1].a;
     }
   }
+  // a note's sentences in the PDF, by their letters (markup taken off first, as it does not print)
+  indexNote() {
+    const file = this.app.vault.getAbstractFileByPath(this.note); if (!(file instanceof TFile)) return;
+    let text = ''; try { text = fsx().readFileSync(px().join(this.app.vault.adapter.getBasePath(), this.note), 'utf8'); } catch (e) { return; }
+    const sents = this.plugin.graph(this.note, text).sents; this.sents.set(this.note, sents);
+    let from = 0;
+    for (const q of sents) {
+      // a caption's own prefix (`표:`, `Figure:`) prints as the theme's label (`Tab. 1.`), so it is left out
+      const t = normLetters(plain(q.text).replace(/^(표|그림|Table|Figure|Tab\.|Fig\.)\s*[:：]\s*/, '')); if (t.length < 8) continue;
+      let at = this.norm.indexOf(t.slice(0, 40), Math.max(0, from - 2000)), off = 0;
+      if (at < 0) { at = this.norm.indexOf(t.slice(0, 40)); }
+      if (at < 0 && t.length > 24) { off = Math.floor(t.length / 3); at = this.norm.indexOf(t.slice(off, off + 30)); }
+      if (at >= 0) { this.ranges.set(this.note + '#' + q.i, { sp: 'l', a: at - off, b: at - off + t.length }); from = at - off + t.length; }
+    }
+    const list = [...this.ranges.values()].sort((x, y) => x.a - y.a);
+    for (let k = 0; k + 1 < list.length; k++) if (list[k].b > list[k + 1].a) list[k].b = list[k + 1].a;
+  }
   // boxes of a sentence: whole text items, cut to the letters that belong to it at a sentence's ends
   rects(key) {
     const r = this.ranges.get(key); if (!r) return [];
@@ -2044,7 +2077,11 @@ class PdfView extends ItemView {
   // the caption of the figure or table around it
   itemAt(n, x, y) { return this.items && this.items.find((z) => z.n === n && x >= z.x - 1 && x <= z.x + z.w + 1 && y >= z.y - 1 && y <= z.y + z.h + 1); }
   async clicked(n, x, y) {
-    const pick = (key) => { const k = key.lastIndexOf('#'); this.plugin.paperSelect(this.main, key.slice(0, k), Number(key.slice(k + 1)), false); return true; };
+    const pick = (key) => {
+      const k = key.lastIndexOf('#');
+      if (this.note) { this.highlight(key, [], false); this.openNoteAt(Number(key.slice(k + 1))); return true; }
+      this.plugin.paperSelect(this.main, key.slice(0, k), Number(key.slice(k + 1)), false); return true;
+    };
     const it = this.itemAt(n, x, y); if (!it) return;
     if (it) {
       const frac = Math.min(1, Math.max(0, (x - it.x) / (it.w || 1)));
@@ -2057,11 +2094,20 @@ class PdfView extends ItemView {
         if (best) return pick(best[0]);
       }
     }
+    if (this.note) { new Notice('이 자리는 노트 문장과 맞추지 못함'); return; }
     const st = await this.synctexAt(n, x, y);
     if (st) return pick(st);
     const cap = this.captionNear(n, x, y);
     if (cap) return pick(cap);
     new Notice('이 자리는 원고 문장과 맞추지 못함');
+  }
+  // the note beside the PDF, at the clicked sentence (opened in a split when it is not open yet)
+  async openNoteAt(i) {
+    const file = this.app.vault.getAbstractFileByPath(this.note); if (!(file instanceof TFile)) return;
+    const q = (this.sents.get(this.note) || [])[i]; if (!q) return;
+    let leaf = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === file);
+    if (!leaf) { leaf = this.app.workspace.getLeaf('split', 'vertical'); await leaf.openFile(file); }
+    await this.plugin.jump(file, q.line, false, q.from);
   }
   // SyncTeX (needs a build with -synctex=1): the source line typeset at this spot -> the sentence on that line
   synctexAt(n, x, y) {
@@ -2208,9 +2254,32 @@ module.exports = class WritingTracker extends Plugin {
       if (!checking) this.exportCheck(v.file);
       return true;
     } });
+    this.addCommand({ id: 'open-note-pdf', name: 'Open exported PDF of this note (click text to go to its sentence)', checkCallback: (checking) => {
+      const v = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!v || !v.file) return false;
+      if (!checking) this.openNotePdf(v.file);
+      return true;
+    } });
     this.addCommand({ id: 'export-glossary', name: 'Export glossary of the current note', callback: async () => {
       if (!this.file) return; const a = analyzeNote(this.app, this.file, await this.app.vault.cachedRead(this.file)); this.exportGlossary(this.file, a);
     } });
+  }
+
+  // The PDF exported from a note, beside it: chosen once per note (Obsidian does not say where an export went), then
+  // remembered; a click on its text goes to that sentence of the note.
+  async openNotePdf(file, choose = false) {
+    this.data.notePdf = this.data.notePdf || {};
+    let pdf = this.data.notePdf[file.path];
+    if (choose || !pdf || !fsx().existsSync(pdf)) {
+      const { remote } = require('electron');
+      const r = await remote.dialog.showOpenDialog({ title: '이 노트에서 내보낸 PDF', defaultPath: pdf || px().join(require('os').homedir(), 'Downloads', file.basename + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths.length) return;
+      pdf = r.filePaths[0]; this.data.notePdf[file.path] = pdf; await this.saveData(this.data);
+    }
+    let leaf = this.app.workspace.getLeavesOfType(PDF_VIEW).find((l) => l.view.note === file.path);
+    if (!leaf) leaf = this.app.workspace.getLeaf('split', 'vertical');
+    await leaf.setViewState({ type: PDF_VIEW, state: { pdf, note: file.path } });
+    this.app.workspace.revealLeaf(leaf);
   }
 
   // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
@@ -2225,8 +2294,70 @@ module.exports = class WritingTracker extends Plugin {
         for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
       }
     } catch (e) { console.error('writing-tracker: export check claims', e); }
+    let pages = null;
+    try {
+      pages = await this.measureSections(file, text);
+      for (const x of pages.per) if (x.budget != null && x.pages > x.budget) items.push({ line: x.line || 0, group: '확인', kind: '분량', msg: `${x.name}: 약 ${x.pages.toFixed(1)}쪽, 목표 ${x.budget}쪽을 넘음` });
+      if (pages.totalBudget && pages.total > pages.totalBudget) items.push({ line: 0, group: '확인', kind: '분량', msg: `전체 약 ${pages.total.toFixed(1)}쪽, 목표 ${pages.totalBudget}쪽을 넘음` });
+    } catch (e) { console.error('writing-tracker: section pages', e); }
     items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
-    new ExportCheckModal(this.app, this, file, items).open();
+    new ExportCheckModal(this.app, this, file, items, pages).open();
+  }
+
+  // The PDF export's text box in CSS px: page size, margins and downscale from the export settings, @page rules and
+  // the print font size from the theme. (The same measure as SRP Citations' page estimate.)
+  printSetup() {
+    const mm = 96 / 25.4;
+    let page = { w: 210, h: 297 }, margin = [15, 15, 15, 15], font = null;
+    const sizes = { A3: [297, 420], A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4], Legal: [215.9, 355.6], Tabloid: [279.4, 431.8] };
+    const conf = this.app.vault.getConfig && this.app.vault.getConfig('pdfExportSettings');
+    if (conf && sizes[conf.pageSize]) page = { w: sizes[conf.pageSize][0], h: sizes[conf.pageSize][1] };
+    if (conf && conf.landscape) page = { w: page.h, h: page.w };
+    const scale = conf && conf.downscalePercent ? conf.downscalePercent / 100 : 1;
+    const toMm = (v) => { const m = /([\d.]+)\s*(mm|cm|in|px|pt)/.exec(v); if (!m) return null; const n = parseFloat(m[1]); return { mm: n, cm: n * 10, in: n * 25.4, px: n / mm, pt: n * 25.4 / 72 }[m[2]]; };
+    for (const sheet of document.styleSheets) {
+      let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+      for (const r of rules) {
+        if (!(r instanceof CSSMediaRule) || !/print/.test(r.conditionText || r.media.mediaText)) continue;
+        for (const inner of r.cssRules) {
+          if (inner instanceof CSSPageRule) {
+            const mg = inner.style.getPropertyValue('margin').trim().split(/\s+/).map(toMm).filter((x) => x != null);
+            if (mg.length) margin = [mg[0], mg[1] ?? mg[0], mg[2] ?? mg[0], mg[3] ?? mg[1] ?? mg[0]];
+          } else if (inner instanceof CSSStyleRule && inner.selectorText === '.markdown-preview-view' && inner.style.fontSize) font = inner.style.fontSize;
+        }
+      }
+    }
+    return { width: (page.w - margin[1] - margin[3]) * mm / scale, height: (page.h - margin[0] - margin[2]) * mm / scale, font };
+  }
+
+  // Pages per ## section: the note laid out off screen at the export's text width, cut at its H2 headings.
+  // Budgets come from track_budget ({"1": 2.5, total: 10}: keys are section numbers).
+  async measureSections(file, text) {
+    const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {};
+    const budget = fm.track_budget && typeof fm.track_budget === 'object' ? fm.track_budget : {};
+    const fmEnd = /^---\n[\s\S]*?\n---\n?/.exec(text), skip = fmEnd ? fmEnd[0].split('\n').length - 1 : 0;
+    const body = fmEnd ? text.slice(fmEnd[0].length) : text;
+    const setup = this.printSetup();
+    const host = document.body.createDiv({ cls: 'wt-page-measure' });
+    host.style.setProperty('--wt-measure-width', setup.width + 'px');
+    if (setup.font) host.style.setProperty('--wt-measure-font', setup.font);
+    const el = host.createDiv({ cls: 'markdown-preview-view markdown-rendered' });
+    const comp = new Component(); comp.load();
+    try {
+      await MarkdownRenderer.render(this.app, body, el, file.path, comp);
+      await new Promise((r) => setTimeout(r, 500));
+      const top0 = el.getBoundingClientRect().top, H = el.scrollHeight;
+      const heads = [...el.querySelectorAll('h2')].map((h) => ({ name: h.textContent.trim(), y: h.getBoundingClientRect().top - top0 }));
+      const srcHeads = []; body.split('\n').forEach((l, k) => { if (/^##\s/.test(l)) srcHeads.push(k + skip); });
+      const per = [];
+      if (heads.length && heads[0].y > 40) per.push({ name: '(첫 절 앞)', pages: heads[0].y / setup.height, budget: null, line: skip });
+      heads.forEach((h, i) => {
+        const end = i + 1 < heads.length ? heads[i + 1].y : H, key = (/^(\d+)/.exec(h.name) || [])[1];
+        const lim = key != null && budget[key] != null ? Number(budget[key]) : null;
+        per.push({ name: h.name, pages: (end - h.y) / setup.height, budget: lim, line: srcHeads[i] });
+      });
+      return { per, total: H / setup.height, totalBudget: Number(budget.total) || null };
+    } finally { comp.unload(); host.remove(); }
   }
 
   // Sentence graph of a note: rules at once, meaning when the local server answers (cached per note).
