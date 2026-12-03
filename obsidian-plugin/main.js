@@ -2520,11 +2520,12 @@ module.exports = class WritingTracker extends Plugin {
     const out = []; let first = true;
     for (const h of heads) {
       const ns = nodes.filter((n) => n.h === h); if (ns.length < 2) continue;
-      const RH = 17, TOP = first ? 18 : 4, W = 640, AX = 56, TX = 70, EX = 560;
+      // narrow, for the right margin: arcs, dot, a short label, and the other sections it links to
+      const RH = 14, TOP = first ? 24 : 4, W = 200, AX = 20, TX = 31, LMAX = 12;
       const y = new Map(ns.map((n, k) => [n.p.idx, TOP + k * RH + RH / 2]));
       const H = TOP + ns.length * RH + 4;
       const parts = [];
-      if (first) parts.push(`<text x="0" y="11" font-size="9.5" fill="#8a7f7b">문서 지도 (검토용) · 점: 문단 역할 · 빨강: 받침 부족 · 왼쪽 호: 이 절 안의 연결 · 오른쪽: 이어진 다른 절</text>`);
+      if (first) parts.push(`<text x="0" y="9" font-size="8" fill="#8a7f7b">문서 지도 · 점: 문단 역할, 빨강: 받침 부족</text><text x="0" y="19" font-size="8" fill="#8a7f7b">호: 이 절 안의 연결 · ↔: 다른 절</text>`);
       for (const [u, v] of links) {
         if (!y.has(u) || !y.has(v)) continue;
         const ya = y.get(u), yb = y.get(v), d = Math.min(AX - 6, 6 + Math.sqrt(Math.abs(yb - ya)) * 2.4);
@@ -2532,13 +2533,12 @@ module.exports = class WritingTracker extends Plugin {
       }
       for (const n of ns) {
         const yy = y.get(n.p.idx), wk = weak.has(n.p.idx);
-        parts.push(`<circle cx="${AX + 5}" cy="${yy}" r="3.4" fill="${wk ? '#cd2623' : COLOR[n.role] || '#c8c2bf'}"${wk ? ' stroke="#cd2623" stroke-opacity="0.3" stroke-width="3"' : ''}/>`);
-        const lab = n.label.length > 46 ? n.label.slice(0, 45) + '…' : n.label;
-        parts.push(`<text x="${TX}" y="${yy + 3.8}" font-size="10.5" fill="${wk ? '#cd2623' : '#4a4441'}">${xml(lab)}</text>`);
+        parts.push(`<circle cx="${AX + 5}" cy="${yy}" r="3" fill="${wk ? '#cd2623' : COLOR[n.role] || '#c8c2bf'}"${wk ? ' stroke="#cd2623" stroke-opacity="0.3" stroke-width="3"' : ''}/>`);
+        const lab = n.label.length > LMAX ? n.label.slice(0, LMAX - 1) + '…' : n.label;
         const ext = [...new Set(links.filter(([u, v]) => u === n.p.idx || v === n.p.idx).map(([u, v]) => byPara.get(u === n.p.idx ? v : u)).filter((m) => m && m.h !== h).map((m) => tag(m.h)))];
-        if (ext.length) parts.push(`<text x="${EX}" y="${yy + 3.8}" font-size="9.5" fill="#8a7f7b">↔ ${xml(ext.slice(0, 3).join(' · ') + (ext.length > 3 ? ' …' : ''))}</text>`);
+        parts.push(`<text x="${TX}" y="${yy + 3.2}" font-size="9" fill="${wk ? '#cd2623' : '#4a4441'}">${xml(lab)}${ext.length ? `<tspan font-size="7.5" fill="#8a7f7b"> ↔${xml(ext.slice(0, 2).join('·') + (ext.length > 2 ? '…' : ''))}</tspan>` : ''}</text>`);
       }
-      out.push({ line: h.line, svg: `<svg xmlns="http://www.w3.org/2000/svg" class="wt-secmap" viewBox="0 0 ${W} ${H}" width="100%" font-family="Apple SD Gothic Neo, Noto Sans KR, sans-serif">${parts.join('')}</svg>` });
+      out.push({ line: h.line, svg: `<svg xmlns="http://www.w3.org/2000/svg" class="wt-secmap" viewBox="0 0 ${W} ${H}" font-family="Apple SD Gothic Neo, Noto Sans KR, sans-serif">${parts.join('')}</svg>` });
       first = false;
     }
     return out;
