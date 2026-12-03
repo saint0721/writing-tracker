@@ -443,9 +443,10 @@
 /* Review copy (검토본): margin notes beside the claims. The text column gives up the right fifth of the page, and each
    note floats into it at the height of its sentence (Tufte-style sidenotes). Inside boxes, tables and lists that would
    clip it, the note stays in the text as a small line. */
-.markdown-preview-view.wt-review { padding-right: 34%; }
+/* fixed widths (rem), so a note is as wide inside a list as outside it, and the column is no wider than the notes */
+.markdown-preview-view.wt-review { --wt-gutter: 12.5rem; --wt-note: 11.5rem; padding-right: var(--wt-gutter); }
 .wt-review .wt-rv {
-  float: right; clear: right; width: 30%; margin-right: -34%; margin-top: 0.15em;
+  float: right; clear: right; width: var(--wt-note); margin-right: calc(-1 * var(--wt-gutter)); margin-top: 0.15em;
   padding-left: 6px; border-left: 2px solid var(--wt-accent, var(--interactive-accent));
   font-size: 0.68em; line-height: 1.35; font-style: normal; font-weight: normal; text-indent: 0; text-align: left;
   color: var(--text-muted);
@@ -458,4 +459,4 @@
 .wt-review .callout .wt-rv, .wt-review td .wt-rv { float: none; display: block; width: auto; margin: 0.2em 0 0; }
 
 /* the section maps of a review copy: in the right margin beside the section's heading, like the notes */
-.wt-review svg.wt-secmap { float: right; clear: right; width: 30%; height: auto; margin: 0 -34% 0.6em 0; overflow: visible; break-inside: avoid; }
+.wt-review svg.wt-secmap { float: right; clear: right; width: var(--wt-note); height: auto; margin: 0 calc(-1 * var(--wt-gutter)) 0.6em 0; overflow: visible; break-inside: avoid; }
