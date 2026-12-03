@@ -353,11 +353,11 @@ function paragraphs(text) {
   let i = 0;
   if (lines[0] === '---') { for (let j = 1; j < lines.length; j++) if (lines[j] === '---') { i = j + 1; break; } }
   const out = [], skipped = [], extra = fmSkip(lines);
-  let sec = '', box = '', sub = null, cur = null, fence = false, pendingCap = null, skipLevel = 0;
+  let sec = '', top = '', box = '', sub = null, cur = null, fence = false, pendingCap = null, skipLevel = 0;
   const head = () => [sec, box, sub && sub.text].filter(Boolean).join(' · ');
   const indent = (l) => l.match(/^\s*/)[0].replace(/\t/g, '    ').length;
   const close = () => { if (cur) { cur.text = cur.lines.join('\n'); delete cur.lines; if (plain(cur.text) || cur.kind !== 'para') out.push(cur); } cur = null; };
-  const open = (kind, at) => { close(); cur = { kind, start: at, end: at, head: head(), lines: [] }; };
+  const open = (kind, at) => { close(); cur = { kind, start: at, end: at, head: head(), top: top || sec, lines: [] }; };
   for (; i < lines.length; i++) {
     const ln = lines[i], s = ln.trim();
     if (/^(```|~~~)/.test(s)) { close(); fence = !fence; continue; }
@@ -368,7 +368,7 @@ function paragraphs(text) {
       // a skipped section runs to the next heading of its level or above
       if (skipLevel && h[1].length > skipLevel) continue;
       skipLevel = skipName(plain(h[2]), extra) ? h[1].length : 0;
-      sec = plain(h[2]); box = ''; sub = null; continue;
+      sec = plain(h[2]); if (h[1].length <= 2) top = sec; box = ''; sub = null; continue;
     }
     if (skipLevel) { if (s && plain(s)) skipped.push({ line: i, text: plain(s), head: sec }); continue; }
     if (!s || /^(-{3,}|\*{3,}|_{3,})$/.test(s)) { close(); continue; }
@@ -919,7 +919,8 @@ function proofTree(root, next, maxDepth = 4, maxNodes = 40) {
 // evidence), or unsupported; and the evidence sentences at its end
 const EVIDENCE_TYPES = new Set(['근거', '예시']);
 // a claim that cites a source ([n], \cite) is backed from outside the document: 인용 근거
-const CITES = /\[\d+(?:\s*[,–-]\s*\d+)*\]|\[cite\]/;
+// also an inline identifier (arXiv:…, doi:…, a URL), as notes in this vault cite (2026-12-03)
+const CITES = /\[\d+(?:\s*[,–-]\s*\d+)*\]|\[cite\]|arXiv:\s*\d{4}\.\d{4,5}|doi:\s*10\.\d|https?:\/\/\S/i;
 function claimStatus(tree, text) {
   const ev = tree.filter((n) => EVIDENCE_TYPES.has(n.type) && !n.planned), pl = tree.filter((n) => n.planned && EVIDENCE_TYPES.has(n.type));
   return { state: ev.length ? '증명됨' : text && CITES.test(text) ? '인용 근거' : pl.length ? '근거 예정' : tree.length ? '근거 없이 풀어씀' : '근거 없음', evidence: ev, planned: tree.filter((n) => n.planned) };
@@ -972,7 +973,8 @@ function claimKindOf(paras, x, pi) {
 // every claim of a document with its kind and whether it has what that kind needs.
 // edges: the document's sentence links ({a, b, type}: a is <type> of b); treeOf(i): the proof tree of sentence i.
 // A box (> [!box], [!hypothesis], [!rq] …) is one claim (its sentences pooled), shown at its first sentence.
-function claimReport(sents, paras, rec, edges, treeOf) {
+// ext (optional): links to other notes' paragraphs; one that is 근거·예시… of a claim backs it like a citation
+function claimReport(sents, paras, rec, edges, treeOf, ext) {
   const L = linkIntents(paras, rec, null), groups = new Map();
   for (const q of sents) {
     if (q.kind !== 'text' && q.kind !== 'caption') continue;
@@ -995,11 +997,12 @@ function claimReport(sents, paras, rec, edges, treeOf) {
     const citing = bid ? sents.filter((z) => !has.has(z.i) && z.text.includes('@' + bid[1])) : [];
     const tree = ids.flatMap((i) => treeOf(i));
     const base = claimStatus(tree, text);
-    const cited = CITES.test(text), ev = base.evidence.length > 0, plan = base.planned.some((n) => EVIDENCE_TYPES.has(n.type));
+    const outside = (ext || []).some((x) => has.has(x.s) && !x.out && SUPPORT.has(x.type) && x.p);
+    const cited = CITES.test(text) || outside, ev = base.evidence.length > 0, plan = base.planned.some((n) => EVIDENCE_TYPES.has(n.type));
     let state = '부족', note = '';
     if (kind === '전제') { state = '전제'; note = '전제·정의로 둠'; }
     else if (kind === '사실') {
-      if (ev || cited) { state = '갖춤'; note = ev ? '근거' : '인용'; }
+      if (ev || cited) { state = '갖춤'; note = ev ? '근거' : outside && !CITES.test(text) ? '다른 노트 근거' : '인용'; }
       else if (plan) { state = '예정'; note = '근거 빈칸'; }
       else note = tree.length ? '사실 주장인데 풀어 쓰기만 있고 근거·인용이 없음' : '사실 주장인데 근거·인용이 없음';
     } else if (kind === '판단') {
@@ -1019,6 +1022,80 @@ function claimReport(sents, paras, rec, edges, treeOf) {
     out.push({ q, kind, ids, tree, st: { state, note, evidence: base.evidence, planned: base.planned } });
   }
   return out;
+}
+
+// ---------- record lint (2026-12-03) ----------
+// Records are written by agents and nothing else checks them; the panel, the proof chain and the claim check all
+// trust them. lintRecord finds records that cannot be right as written (report only):
+//   순환: sentences that support each other in a loop (A 근거 of B, B 부연 of A)
+//   방향: an answer (회수) placed before what it answers (more than 3 sentences ahead: a goal right above its
+//         problem is a layout, not a reversal); a 다음 placed before the sentence it follows
+//   중복: two links on the same pair of sentences (one direction kept, the other dropped silently)
+//   이유 없음: a link without its `why`
+//   근거 의심: a 근거 whose sentence has no source, number, table, figure or link of its own (maybe 부연·이유)
+const LINT_NAME = { cycle: '순환', order: '방향', dup: '중복', nowhy: '이유 없음', weakev: '근거 의심' };
+const OWN_SOURCE = /(?<!\\)\[\d+|\\cite|@(?:tab|fig|hyp|eq|rq|def|box):|\[\[|(?:표|그림|Table|Fig\.?|Figure)\s*\d|\d|`초록`|\([^)]*(?:카드|조사|위키|검색|보고서|분석|arXiv|doi|외|et al)[^)]*\)/;
+function lintRecord(sents, R, rec) {
+  const out = [], edges = R.edges || [];
+  // 순환: support graph i -> its supporters; a back edge in DFS closes a loop
+  const sup = new Map();
+  for (const q of sents) sup.set(q.i, supportersIn(edges, q.i).map((x) => x.j));
+  const color = new Map(), stack = [], seen = new Set();
+  const dfs = (u) => {
+    color.set(u, 1); stack.push(u);
+    for (const v of sup.get(u) || []) {
+      if (color.get(v) === 1) { const loop = stack.slice(stack.indexOf(v)); const k = [...loop].sort((x, y) => x - y).join(','); if (!seen.has(k)) { seen.add(k); out.push({ rule: 'cycle', s: loop, msg: `서로 받치는 고리 ${loop.length}문장: 한쪽 연결만 남김(판단 문장이면 이유, 사실이면 근거를 남기고 응답·부연을 뺌)` }); } }
+      else if (!color.get(v)) dfs(v);
+    }
+    stack.pop(); color.set(u, 2);
+  };
+  for (const q of sents) if (!color.get(q.i)) dfs(q.i);
+  const pos = (i) => sents[i] ? sents[i].line * 10000 + sents[i].from : i;
+  for (const e of edges) {
+    if (e.type === '회수' && pos(e.a) < pos(e.b) && e.b - e.a > 3) out.push({ rule: 'order', s: [e.a, e.b], msg: '응답이 제기보다 앞에 있음: 방향이 뒤집혔거나 부연·요약일 수 있음' });
+    if (e.type === '이어서' && pos(e.a) < pos(e.b)) out.push({ rule: 'order', s: [e.a, e.b], msg: '"다음" 문장이 앞 문장보다 앞에 있음' });
+  }
+  const pair = new Map();
+  for (const e of edges) { const k = Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b); if (!pair.has(k)) pair.set(k, []); pair.get(k).push(e); }
+  for (const list of pair.values()) if (list.length > 1 && !(list.length === 2 && list.every((e) => SUPPORT.has(e.type) || e.type === '정리')))
+    out.push({ rule: 'dup', s: [list[0].a, list[0].b], msg: `같은 두 문장에 연결 ${list.length}개 (${list.map((e) => e.type).join('·')})` });
+  // same direction twice: recordedRelations keeps the first and drops the rest
+  const raw = new Map();
+  for (const l of (rec && rec.links) || []) if (l.a && l.b && l.a.h && l.b.h && !l.a.note && !l.b.note && !l.a.file && !l.b.file) { const k = l.a.h + ':' + l.b.h; raw.set(k, (raw.get(k) || []).concat(l.type)); }
+  for (const [k, types] of raw) if (types.length > 1) {
+    const [ha, hb] = k.split(':'), A = sents.find((q) => fnv(q.text) === ha), B = sents.find((q) => fnv(q.text) === hb);
+    if (A && B) out.push({ rule: 'dup', s: [A.i, B.i], msg: `같은 방향 연결 ${types.length}개 중 ${types[0]}만 쓰임 (${types.join('·')})` });
+  }
+  const nowhy = edges.filter((e) => !e.why);
+  for (const e of nowhy) out.push({ rule: 'nowhy', s: [e.a, e.b], msg: `${e.type} 연결에 이유가 없음` });
+  for (const x of (R.ext || []).concat(R.xf || [])) if (!x.why) out.push({ rule: 'nowhy', s: [x.s], msg: `다른 ${x.note ? '노트' : '파일'}와의 ${x.type} 연결에 이유가 없음` });
+  const outside = new Set((R.ext || []).concat(R.xf || []).filter((x) => !x.out).map((x) => x.s));
+  for (const e of edges) {
+    if (e.type !== '근거') continue;
+    const q = sents[e.a]; if (!q || q.kind !== 'text' || outside.has(q.i) || OWN_SOURCE.test(q.text)) continue;
+    if (supportersIn(edges, q.i).length) continue;  // it is supported itself (근거·예시·이유, or what it sums up)
+    out.push({ rule: 'weakev', s: [e.a, e.b], msg: '근거로 기록된 문장에 출처·수치·표·그림이 없음: 부연이나 이유일 수 있음' });
+  }
+  return out;
+}
+// ---------- claim coverage by section (2026-12-03) ----------
+// rows: claimReport output (paras: the document's paragraphs, for their `##` section). Per top section (## heading): claims by state, and how many reach evidence (근거·예시)
+// down the proof chain. `front`: the claims of the opening sections (초록·서론·개요·필요성, else the first section
+// with claims), the ones a reader meets first, each with whether its chain reaches evidence.
+const FRONT = /초록|요약|abstract|서론|introduction|개요|필요성|배경/i;
+function coverage(rows, paras) {
+  const secOf = (q) => ((paras && paras[q.para] && paras[q.para].top) || (q.head || '').split(' · ')[0] || '(첫머리)').replace(/^#+\s*/, '');
+  const by = new Map();
+  for (const r of rows) {
+    const k = secOf(r.q); if (!by.has(k)) by.set(k, { sec: k, n: 0, 갖춤: 0, 예정: 0, 부족: 0, 전제: 0, reach: 0, rows: [] });
+    const b = by.get(k); b.n++; b[r.st.state] = (b[r.st.state] || 0) + 1; if (r.st.evidence.length) b.reach++; b.rows.push(r);
+  }
+  const secs = [...by.values()];
+  let frontSecs = secs.filter((b) => FRONT.test(b.sec));
+  if (!frontSecs.length && secs.length) frontSecs = [secs[0]];
+  const front = frontSecs.flatMap((b) => b.rows).filter((r) => r.st.state !== '전제');
+  const total = { n: rows.length, ok: rows.filter((r) => r.st.state === '갖춤').length, weak: rows.filter((r) => r.st.state === '부족').length, reach: rows.filter((r) => r.st.evidence.length).length };
+  return { secs, front, frontSecs: frontSecs.map((b) => b.sec), total };
 }
 
 // The local server's answer -> sims(i) for sentenceRelations
@@ -1043,7 +1120,7 @@ function context(a, line) {
   return { line, text: u ? u.text : null, role: a.rel.role.get(line) || null, defines, dependsOn, dependents };
 }
 
-if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK };
+if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage };
 // The panel's own entry: frontmatter from Obsidian's cache, links resolved by Obsidian.
 function analyzeNote(app, file, text) {
   const fm = (app.metadataCache.getFileCache(file) || {}).frontmatter || {};
@@ -1431,12 +1508,14 @@ class TrackerView extends ItemView {
       const tree = proofTree(key(s.i), (k) => supportersIn(g.edges, idx(k)).map((x) => ({ key: key(x.j), type: x.type, why: x.why })).concat(plannedSupporters(g.planned || [], idx(k), file.path)));
       this.plugin.proofBlock(box, tree, key(s.i), (k) => { const q = g.sents[idx(k)]; return { place: q.head !== s.head ? q.head : '', text: q.text, line: q.line }; }, (k) => { const q = g.sents[idx(k)]; this.plugin.jump(file, q.line, false, q.from); }, false);
     }
-    const blk = this.block(order.length ? `이어진 문장 ${order.length}` : '이어진 문장', box);
-    if (!order.length) blk.createDiv({ cls: 'wt-empty', text: '없음' });
+    // reference entries ([n] lines, 참고문헌 section) go to their own folded group under the body links
+    const refs = order.filter((j) => isRefSent(g.sents[j])), body0 = order.filter((j) => !isRefSent(g.sents[j]));
+    const blk = this.block(body0.length ? `이어진 문장 ${body0.length}` : '이어진 문장', box);
+    if (!body0.length) blk.createDiv({ cls: 'wt-empty', text: '없음' });
     const max = this.wide ? 60 : 24;
-    for (const j of order.slice(0, max)) {
+    const relRow = (parent, j) => {
       const q = g.sents[j];
-      const r = blk.createDiv({ cls: 'wt-row wt-rel' + (j < s.i ? ' is-before' : ' is-after') });
+      const r = parent.createDiv({ cls: 'wt-row wt-rel' + (j < s.i ? ' is-before' : ' is-after') });
       r.createSpan({ cls: 'wt-tag', text: [...links.get(j)].join('·') });
       const body = r.createDiv({ cls: 'wt-rel-body' });
       if (q.head && q.head !== s.head) body.createDiv({ cls: 'wt-rel-src', text: q.head });
@@ -1444,8 +1523,20 @@ class TrackerView extends ItemView {
       if (whys.has(j)) body.createDiv({ cls: 'wt-why', text: whys.get(j) });
       if (changed.has(j)) body.createDiv({ cls: 'wt-sub', text: '쓴 뒤 문장이 바뀜' });
       r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from));
+    };
+    for (const j of body0.slice(0, max)) relRow(blk, j);
+    if (body0.length > max) blk.createDiv({ cls: 'wt-empty', text: `외 ${body0.length - max}개` });
+    if (refs.length) {
+      const fold = blk.createDiv({ cls: 'wt-fold' });
+      const hd = fold.createDiv({ cls: 'wt-fold-head' }), fb = fold.createDiv({ cls: 'wt-fold-body' });
+      const draw = () => {
+        hd.setText(`${this.refOpen ? '▾' : '▸'} 참고문헌 · ${refs.length}`);
+        fb.empty();
+        if (this.refOpen) for (const j of refs) relRow(fb, j);
+      };
+      hd.onClickEvent(() => { this.refOpen = !this.refOpen; draw(); });
+      draw();
     }
-    if (order.length > max) blk.createDiv({ cls: 'wt-empty', text: `외 ${order.length - max}개` });
     // other notes: this sentence's links out, and links from other notes into this paragraph
     const far = [];
     for (const x of g.ext || []) if (x.s === s.i) far.push({ note: x.note, line: x.p ? x.p.start : (x.at && x.at.line) || 0, label: relLabel(x.out ? REL_BACK[x.type] : x.type), text: x.p ? x.p.show : (x.at && x.at.text) || '', why: x.why });
@@ -1468,7 +1559,7 @@ class TrackerView extends ItemView {
     this.curLines = new Set([...order.map((j) => g.sents[j].line), s.line]);
     if (g.recorded) {
       const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type, why: x.why })));
-      const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
+      const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf, g.ext).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
       this.plugin.unprovedBlock(box, un, (k) => { const q = g.sents[Number(k)]; this.plugin.jump(file, q.line, false, q.from); });
     }
   }
@@ -1524,8 +1615,12 @@ class TrackerView extends ItemView {
       nodes.push({ p, qs, sec: secAt[p.start] || '머리', role: x ? x.role : '', label: x && x.intent ? x.intent : unmarkStr(p.show || qs[0].text) });
     }
     // weak claims (by kind) -> their paragraphs
-    const weak = new Set();
-    try { const key = (i) => '#' + i; for (const r of claimReport(g.sents, g.paras, this.last.rec, g.edges, (i) => proofTree(key(i), (k) => supportersIn(g.edges, Number(k.slice(1))).map((y) => ({ key: key(y.j), type: y.type }))))) if (r.st.state === '부족') weak.add(r.q.para); } catch (e) {}
+    // and, per paragraph, its claims and how many reach evidence (근거·예시) down the proof chain (주장 커버리지)
+    const weak = new Set(), claimsIn = new Map();
+    try { const key = (i) => '#' + i; for (const r of claimReport(g.sents, g.paras, this.last.rec, g.edges, (i) => proofTree(key(i), (k) => supportersIn(g.edges, Number(k.slice(1))).map((y) => ({ key: key(y.j), type: y.type }))), g.ext)) {
+      if (r.st.state === '부족') weak.add(r.q.para);
+      if (r.st.state !== '전제') { const c = claimsIn.get(r.q.para) || { n: 0, reach: 0 }; c.n++; if (r.st.evidence.length) c.reach++; claimsIn.set(r.q.para, c); }
+    } } catch (e) {}
     // paragraph links from sentence links
     const pa = (i) => (g.sents[i] ? g.sents[i].para : null), seen = new Set(), links = [];
     for (const e of g.edges) { const u = pa(e.a), v = pa(e.b); if (u == null || v == null || u === v) continue; const k = Math.min(u, v) + ':' + Math.max(u, v); if (seen.has(k)) continue; seen.add(k); links.push({ u, v, type: e.type }); }
@@ -1550,7 +1645,9 @@ class TrackerView extends ItemView {
       const hd = rows.createDiv({ cls: 'wt-arc-head wt-map-sec' + (sc.name === curSec ? ' is-current' : ''), attr: { style: `height:${HH}px` } });
       hd.createSpan({ cls: 'wt-map-caret', text: open ? '▾' : '▸' });
       hd.createSpan({ cls: 'wt-map-secname', text: sc.name });
-      hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${nw ? ' · 부족 ' + nw : ''}` });
+      const cc = sc.nodes.map((x) => claimsIn.get(x.p.idx)).filter(Boolean), cn = cc.reduce((a, c) => a + c.n, 0), cr = cc.reduce((a, c) => a + c.reach, 0);
+      const cnt = hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${cn ? ' · 근거 ' + cr + '/' + cn : ''}${nw ? ' · 부족 ' + nw : ''}` });
+      if (cn) setTooltip(cnt, `문단 ${n} · 주장 ${cn} 중 ${cr}개가 증명 사슬로 근거·예시까지 닿음${nw ? ' · 받침 부족 ' + nw : ''}`);
       hd.onClickEvent(() => { this.mapSecOpen.set(sc.name, !open); this.render(); });
       const headY = top + HH / 2; top += HH;
       if (!open) { for (const x of sc.nodes) y.set(x.p.idx, headY); continue; }
@@ -1589,6 +1686,10 @@ class TrackerView extends ItemView {
     for (const k of g.sents.skipped || []) { const h = k.head || '건너뛴 절'; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(k); }
     // 빈칸: what is still to be written or measured (wt.js slot), with its state
     const holes = (g.slots || []).filter((z) => !z.fill);
+    // 기록 점검 (wt.js lint): records that cannot be right as written — loops, reversed answers, duplicates, links
+    // without a reason, 근거 links whose sentence has no source of its own
+    const lint = (g.lint || []).filter((it) => g.sents[it.s[0]]);
+    if (lint.length) groups.set('기록 점검', lint.map((it) => { const q = g.sents[it.s[0]]; return { line: q.line, from: q.from, text: `[${LINT_NAME[it.rule]}] ${it.msg} — ${it.s.map((i) => 'L' + (g.sents[i].line + 1)).join(' · ')} ${q.text}` }; }));
     if (holes.length) groups.set('빈칸', holes.map((z) => ({ line: Math.max(0, (Number(z.line) || 1) - 1), from: 0, text: `[${z.state || '미착수'}] ${z.desc || z.id}${z.source ? ' (' + z.source + ')' : ''}` })));
     if (!this.mapOpen) this.mapOpen = new Set();
     for (const [h, list] of groups) {
@@ -1597,7 +1698,7 @@ class TrackerView extends ItemView {
       const body = box.createDiv({ cls: 'wt-fold-body' });
       const draw = () => {
         const open = this.mapOpen.has(h);
-        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === '빈칸' ? '개 (아직 쓰거나 재지 않은 곳)' : '줄 (추적 안 함)'}`);
+        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === '빈칸' ? '개 (아직 쓰거나 재지 않은 곳)' : h === '기록 점검' ? '개 (기록이 맞는지 다시 볼 곳)' : '줄 (추적 안 함)'}`);
         body.empty();
         if (!open) return;
         for (const q of list) { const r = body.createDiv({ cls: 'wt-arc-row wt-fold-row' }); r.setText(unmarkStr(q.text)); setTooltip(r, `L${q.line + 1}  ${q.text.slice(0, 300)}`); r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from || 0)); }
@@ -2011,7 +2112,7 @@ module.exports = class WritingTracker extends Plugin {
     const others = new Map();
     for (const n of extNotes(rec)) { try { others.set(n, paragraphs(require('fs').readFileSync(require('path').join(this.app.vault.adapter.getBasePath(), n), 'utf8'))); } catch (e) { others.set(n, null); } }
     const R = recordedRelations(sents, rec, others);
-    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, cites: citeChecks(sents, rec) }; this.graphs.set(path, g); return g; }
+    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, cites: citeChecks(sents, rec), lint: lintRecord(sents, R, rec) }; this.graphs.set(path, g); return g; }
     g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false, cites: citeChecks(sents, rec) };
     this.graphs.set(path, g);
     return g;
@@ -2315,10 +2416,22 @@ module.exports = class WritingTracker extends Plugin {
     this.app.workspace.setActiveLeaf(leaf, { focus: true });
     const view = leaf.view;
     if (view.getMode && view.getMode() === 'preview') {
-      view.previewMode.applyScroll(line);
+      // centered, as the editor branch does; the public applyScroll puts the line at the top
+      const rd = view.previewMode.renderer;
+      if (!(rd && rd.applyScroll && rd.applyScroll(line, { center: true }))) view.previewMode.applyScroll(line);
       // reading view: the sentence there becomes the current one, as a cursor move does in the editor
       const g = this.graph(file.path, view.data), q = sentenceAt(g.sents, line, ch);
       if (q) { this.file = file; this.onSentence(file.path, q.i); setTimeout(() => this.rvRepaint(), 300); }
+      // reading view draws sections lazily with guessed heights, so the first scroll drifts as they render:
+      // re-center on the sentence's drawn place a few times while the layout settles
+      const recenter = () => {
+        const box = rd && rd.previewEl; if (!box) return;
+        const x = q && rvLocate(view.previewMode.containerEl, g, q.line).find((y) => y.q.i === q.i), r = x && rvRange(x.ix, x.f, x.t);
+        if (!r) { if (rd.applyScroll) rd.applyScroll(line, { center: true }); return; }
+        const b = r.getBoundingClientRect(), e = box.getBoundingClientRect(), d = (b.top + Math.min(b.height, e.height / 2) / 2) - (e.top + e.height / 2);
+        if (Math.abs(d) > 30) box.scrollTop += d;
+      };
+      for (const ms of [120, 400, 900]) setTimeout(recenter, ms);
     }
     else { const pos = { line, ch }; view.editor.setCursor(pos); view.editor.scrollIntoView({ from: pos, to: pos }, true); }
   }

@@ -18,6 +18,11 @@
 //   node wt.js brief   <note.md> [--line N]   before writing: promises to pay off, definitions, paragraphs around N, what leans on it
 //   node wt.js gaps    <note.md> [--since REF | --since rec | --all]  after writing: what the records leave open (report only);
 //                                             --since rec: only lines changed since the record was last written
+//   node wt.js lint    <note.md | folder>    기록 점검: loops, reversed answers, duplicate links, links without a reason,
+//                                             근거 links whose sentence has no source (report only); a folder: every record under it;
+//                                             --rule 순환,방향 to show only some rules
+//   node wt.js cover   <note.md | main.tex>  주장 커버리지: claims per section by state, how many reach evidence, the opening claims
+//   node wt.js argdiff <note.md> [--since REF]  논증 diff: claims and links added, removed or changed since REF (default HEAD)
 //   add --json for machine output
 //
 // Intent records live outside the note, in <vault>/.wt/<note path>.json, anchored by paragraph text.
@@ -25,7 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const yaml = require('js-yaml');
-const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs } = require('./obsidian-plugin/core.js');
+const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage } = require('./obsidian-plugin/core.js');
 // LaTeX papers are read where they are; their records live in the paper repo's .wt/ (set in main)
 let TEX = false;
 const VAULT_DEFAULT = path.join(require('os').homedir(), 'Workspace', 'Obsidian');
@@ -89,8 +94,8 @@ function texSents(file, names) {
   for (const n of names) { try { m.set(n, texParse(fs.readFileSync(path.join(top, n), 'utf8')).sents); } catch (e) { m.set(n, null); } }
   return m;
 }
-function sentLinks(file, text) {
-  const { paras, sents } = parseDoc(text), rec = readRec(file);
+function sentLinks(file, text, rec0) {
+  const { paras, sents } = parseDoc(text), rec = rec0 || readRec(file);
   const top = docRoot(file), slotsOf = (rel) => readRec(path.join(top, rel)).slots || [];
   const R = recordedRelations(sents, rec, notesParas(file, extNotes(rec)), TEX ? texSents(file, xfFiles(rec)) : null, slotsOf);
   return { paras, sents, rec, R, inc: TEX ? texIncoming(file, sents) : [] };
@@ -388,10 +393,13 @@ function gaps(file, text, a, ref, all) {
   // claims (paragraph role 주장/정리) that nothing in the document supports
   const G = supportGraph(), me = path.resolve(file);
   // by kind (2026-12-01): 사실 needs 근거·인용, 판단 a reason or what it sums up, 가설 its rejection condition, 질문 an answer, 목표 the problem it answers
-  const bare2 = claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(me + '#' + i, G.next)).filter((r) => r.st.state === '부족' && r.ids.some((i) => inScope(S.sents[i].line)));
+  const bare2 = claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(me + '#' + i, G.next), S.R.ext).filter((r) => r.st.state === '부족' && r.ids.some((i) => inScope(S.sents[i].line)));
   if (bare2.length) { out.push(`받침 부족한 주장 ${bare2.length} (종류마다 갖출 것: 사실 근거·인용, 판단 이유·묶은 바탕, 가설 반증 조건, 질문 답, 목표 답하는 문제)`, ...bare2.map((r) => `  ${sLabel(r.q)} [${r.kind}] ${short(r.q.text, 60)} — ${r.st.note}`)); sum.push(`받침 부족한 주장 ${bare2.length}`); }
   const cw = citeChecks(S.sents, S.rec).filter((c) => citeState(c) && inScope(S.sents[c.s].line));
   if (cw.length) { out.push(`다시 볼 인용 ${cw.length} (부분·미확인·안 받쳐짐, 또는 확인 뒤 문장이 바뀜)`, ...cw.map((c) => `  ${sLabel(S.sents[c.s])} [${c.n}] ${citeState(c)}: ${short(c.note, 60)}`)); sum.push(`다시 볼 인용 ${cw.length}`); }
+  // 기록 점검 (2026-12-03): records touching the lines in scope that cannot be right as written (wt.js lint)
+  const lint = lintRecord(S.sents, S.R, S.rec).filter((it) => it.s.some((i) => inScope(S.sents[i].line)));
+  if (lint.length) { out.push(`기록 점검 ${lint.length} (wt.js lint로 자세히)`, ...lint.slice(0, 20).map((it) => `  [${LINT_NAME[it.rule]}] ${it.s.map((i) => sLabel(S.sents[i])).join(' · ')}: ${it.msg}`)); sum.push(`기록 점검 ${lint.length}`); }
   const changed = S.R.edges.filter((e) => e.changed).length + S.R.ext.filter((x) => x.changed && !x.srcChanged).length;
   if (changed) { out.push(`쓴 뒤 문장이 바뀐 연결 ${changed} (관계가 그대로 맞는지)`); sum.push(`바뀐 문장의 연결 ${changed}`); }
   if (S.R.lost.length) { out.push(`문장이 사라진 연결 ${S.R.lost.length}`); sum.push(`사라진 연결 ${S.R.lost.length}`); }
@@ -401,12 +409,56 @@ function gaps(file, text, a, ref, all) {
   return { kind, missing, stale: stale.length, text: `${KIND_NAME[kind]} 노트 · 범위: ${scope}\n` + (out.length ? out.join('\n') : '빠진 것 없음'), sum };
 }
 
+// 기록 점검 (2026-12-03): what in a file's record cannot be right as written (core.js lintRecord)
+function lintFile(f) {
+  const S = sentLinks(f, fs.readFileSync(f, 'utf8'));
+  return { S, items: lintRecord(S.sents, S.R, S.rec) };
+}
+function lintMain(target, json, rules) {
+  const abs = path.resolve(target);
+  let files = [abs];
+  if (fs.statSync(abs).isDirectory()) {
+    const root = vaultRoot(path.join(abs, 'x')) || gitRoot(path.join(abs, 'x')) || abs, dir = path.join(root, '.wt', path.relative(root, abs));
+    files = [];
+    const walk = (d) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(md|tex)\.json$/.test(e.name)) { const f = path.join(root, path.relative(path.join(root, '.wt'), p).slice(0, -5)); if (fs.existsSync(f)) files.push(f); } } };
+    walk(dir);
+  }
+  const all = [];
+  for (const f of files) {
+    TEX = /\.tex$/i.test(f);
+    let r; try { r = lintFile(f); } catch (e) { continue; }
+    const items = rules ? r.items.filter((x) => rules.includes(x.rule)) : r.items;
+    all.push({ file: f, S: r.S, items });
+  }
+  if (json) return console.log(JSON.stringify(all.map((x) => ({ file: x.file, items: x.items.map((it) => ({ rule: it.rule, msg: it.msg, lines: it.s.map((i) => x.S.sents[i].line + 1) })) }))));
+  const count = {}; for (const x of all) for (const it of x.items) count[it.rule] = (count[it.rule] || 0) + 1;
+  const edges = all.reduce((n, x) => n + x.S.R.edges.length, 0);
+  if (files.length > 1) {
+    console.log(`기록 ${all.length}개 · 문서 안 연결 ${edges} · ` + Object.keys(LINT_NAME).map((k) => `${LINT_NAME[k]} ${count[k] || 0}`).join(', ') + '\n');
+    console.log('| 노트 | 연결 | ' + Object.values(LINT_NAME).join(' | ') + ' |\n| --- | --- |' + ' --- |'.repeat(5));
+    for (const x of all.filter((y) => y.items.length).sort((a, b) => b.items.length - a.items.length)) {
+      const c = {}; for (const it of x.items) c[it.rule] = (c[it.rule] || 0) + 1;
+      console.log(`| ${path.basename(x.file).replace(/\.(md|tex)$/, '')} | ${x.S.R.edges.length} | ` + Object.keys(LINT_NAME).map((k) => c[k] || '').join(' | ') + ' |');
+    }
+    return;
+  }
+  const x = all[0]; if (!x) return console.log('기록 없음');
+  const L = (i) => { const q = x.S.sents[i]; return `S${q.i} L${q.line + 1} ${short(q.text, 50)}`; };
+  console.log(`연결 ${x.S.R.edges.length} · ` + Object.keys(LINT_NAME).map((k) => `${LINT_NAME[k]} ${count[k] || 0}`).join(', '));
+  for (const k of Object.keys(LINT_NAME)) {
+    const list = x.items.filter((it) => it.rule === k); if (!list.length) continue;
+    console.log(`\n${LINT_NAME[k]} ${list.length}`);
+    for (const it of list.slice(0, 40)) console.log(`  ${it.msg}\n` + it.s.map((i) => `    ${L(i)}`).join('\n'));
+    if (list.length > 40) console.log(`  … 외 ${list.length - 40}`);
+  }
+}
 function main() {
   const [cmd, file, ...rest] = process.argv.slice(2);
   const opt = (k, d) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : d; };
   const json = rest.includes('--json');
   if (!cmd || !file) { console.error('usage: wt.js context|impact|check <note.md> [--line N] [--since REF] [--json]'); process.exit(2); }
   TEX = /\.tex$/i.test(file);
+  if (cmd === 'lint') { const r = opt('--rule'); return lintMain(file, json, r ? r.split(',').map((k) => Object.keys(LINT_NAME).find((x) => x === k || LINT_NAME[x].replace(/\s/g, '') === k.replace(/\s/g, '')) || k) : null); }
   if (TEX && ['context', 'impact', 'check'].includes(cmd)) { console.error('논문(.tex)은 sents, links, paras, intent, brief, gaps, kind만 씀'); process.exit(2); }
   const { text, a } = load(file);
   const lines = text.split('\n');
@@ -542,13 +594,83 @@ function main() {
     console.log(`빈칸 ${open}, 답 없는 제기 ${raised}`);
     return console.log(out.join('\n'));
   }
+  if (cmd === 'cover') {
+    const files = TEX ? [path.resolve(file)].concat(texInputs(text).map((f) => path.join(path.dirname(path.resolve(file)), f)).filter((f) => fs.existsSync(f))) : [path.resolve(file)];
+    const G = supportGraph(), rows = [];
+    for (const f of files) { const S = G.load(f); if (S) rows.push(...claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(f + '#' + i, G.next), S.R.ext).map((r) => Object.assign(r, { file: path.basename(f), top: (S.paras[r.q.para] || {}).top }))); }
+    // sections across a paper's files: the file's own top heading, else the file name
+    const C = coverage(rows.map((r) => Object.assign(r, { q: Object.assign({}, r.q, { head: r.top || r.q.head || (TEX ? r.file : '') }) })));
+    if (json) return console.log(JSON.stringify({ total: C.total, secs: C.secs.map(({ rows: _, ...b }) => b), front: C.front.map((r) => ({ file: r.file, line: r.q.line + 1, text: r.q.text, kind: r.kind, state: r.st.state, reach: r.st.evidence.length > 0 })) }));
+    console.log(`주장 ${C.total.n}: 갖춤 ${C.total.ok}, 부족 ${C.total.weak}, 근거까지 닿음 ${C.total.reach}\n`);
+    console.log('| 절 | 주장 | 갖춤 | 예정 | 부족 | 전제 | 근거까지 |\n| --- | --- | --- | --- | --- | --- | --- |');
+    for (const b of C.secs) console.log(`| ${short(b.sec, 40).replace(/\|/g, '/')} | ${b.n} | ${b['갖춤']} | ${b['예정']} | ${b['부족']} | ${b['전제']} | ${b.reach} |`);
+    if (C.front.length) {
+      console.log(`\n앞부분 주장 (${C.frontSecs.join(', ')}): ${C.front.filter((r) => r.st.evidence.length).length}/${C.front.length} 근거까지 닿음`);
+      for (const r of C.front) console.log(`  ${r.st.evidence.length ? '●' : r.st.state === '부족' ? '✗' : '○'} ${files.length > 1 ? r.file + ' ' : ''}L${r.q.line + 1} [${r.kind}·${r.st.state}] ${short(r.q.text, 70)}${r.st.evidence.length ? '' : ' — ' + r.st.note}`);
+      console.log('  ● 근거·예시까지 닿음  ○ 인용·이유 등으로 갖췄으나 문서 안 근거까지는 안 닿음  ✗ 받침 부족');
+    }
+    return;
+  }
+  if (cmd === 'argdiff') {
+    const ref = opt('--since', 'HEAD'), root = gitRoot(file);
+    if (!root) { console.error('git 저장소 밖의 파일임'); process.exit(1); }
+    const show = (p) => { try { return execFileSync('git', ['-C', root, 'show', `${ref}:${path.relative(root, p)}`], { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return null; } };
+    const oldText = show(path.resolve(file));
+    if (oldText == null) { console.error(`${ref} 판에 이 파일이 없음`); process.exit(1); }
+    let oldRec = null; try { oldRec = JSON.parse(show(recPath(file)) || 'null'); } catch (e) {}
+    const N = sentLinks(file, text), O = sentLinks(file, oldText, oldRec || { version: 1, paras: [], links: [] });
+    const local = (S) => (i) => proofTree('#' + i, (k) => supportersIn(S.R.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type, why: x.why })));
+    const cN = claimReport(N.sents, N.paras, N.rec, N.R.edges, local(N), N.R.ext), cO = claimReport(O.sents, O.paras, O.rec, O.R.edges, local(O), O.R.ext);
+    // old sentence -> new sentence (by text anchor; reworded ones by similarity)
+    const map = new Map(), back = new Map();
+    for (const q of O.sents) { const r = resolveSent(N.sents, sAnchorOf(q)); if (r && !back.has(r.s.i)) { map.set(q.i, { j: r.s.i, changed: r.changed }); back.set(r.s.i, q.i); } }
+    const res = { since: ref, claims: { added: [], removed: [], changed: [] }, links: { added: [], removed: [], retyped: [] }, unpaid: [] };
+    const oc = new Map(cO.map((r) => [r.q.i, r]));
+    for (const r of cN) {
+      const o = back.has(r.q.i) ? oc.get(back.get(r.q.i)) : null;
+      if (!o) res.claims.added.push(r);
+      else if (o.st.state !== r.st.state || o.kind !== r.kind) res.claims.changed.push({ r, o });
+    }
+    const ncs = new Set(cN.map((r) => r.q.i));
+    for (const o of cO) { const m = map.get(o.q.i); if (!m || !ncs.has(m.j)) res.claims.removed.push(o); }
+    const key = (a, b) => a + ':' + b, nE = new Map(N.R.edges.map((e) => [key(e.a, e.b), e]));
+    const seenN = new Set();
+    for (const e of O.R.edges) {
+      const A = map.get(e.a), B = map.get(e.b);
+      const n = A && B ? nE.get(key(A.j, B.j)) : null;
+      if (!n) { res.links.removed.push({ e, gone: !A || !B }); continue; }
+      seenN.add(key(n.a, n.b)); if (n.type !== e.type) res.links.retyped.push({ e, n });
+    }
+    for (const e of N.R.edges) if (!seenN.has(key(e.a, e.b))) res.links.added.push(e);
+    // promises (제기) that had an answer before and have none now
+    const answered = (S, i) => S.R.edges.some((e) => e.b === i && e.type === '회수');
+    for (const q of O.sents) { const m = map.get(q.i); if (answered(O, q.i) && m && !answered(N, m.j)) res.unpaid.push(N.sents[m.j]); }
+    if (json) return console.log(JSON.stringify({ since: ref, claimsAdded: res.claims.added.map((r) => ({ line: r.q.line + 1, kind: r.kind, state: r.st.state, text: r.q.text })), claimsRemoved: res.claims.removed.map((r) => ({ oldLine: r.q.line + 1, kind: r.kind, text: r.q.text })), claimsChanged: res.claims.changed.map(({ r, o }) => ({ line: r.q.line + 1, from: o.kind + '·' + o.st.state, to: r.kind + '·' + r.st.state, text: r.q.text })), linksAdded: res.links.added.length, linksRemoved: res.links.removed.length, linksRetyped: res.links.retyped.length, unpaid: res.unpaid.map((q) => ({ line: q.line + 1, text: q.text })) }));
+    const nq = (i) => N.sents[i], oq = (i) => O.sents[i];
+    const worse = res.claims.changed.filter(({ r, o }) => r.st.state === '부족' && o.st.state !== '부족'), better = res.claims.changed.filter(({ r, o }) => o.st.state === '부족' && r.st.state !== '부족');
+    const sum = [`주장 +${res.claims.added.length} −${res.claims.removed.length}`, worse.length ? `받침 잃은 주장 ${worse.length}` : '', better.length ? `받침 얻은 주장 ${better.length}` : '', `연결 +${res.links.added.length} −${res.links.removed.length}${res.links.retyped.length ? ' 관계 바뀜 ' + res.links.retyped.length : ''}`, res.unpaid.length ? `답을 잃은 제기 ${res.unpaid.length}` : ''].filter(Boolean);
+    console.log(`${ref} 이후 논증 변화: ${sum.join(', ')}${oldRec ? '' : ` (${ref} 판에 기록이 없어 연결은 모두 새로 생긴 것으로 셈)`}`);
+    const sec = (title, list, f) => { if (list.length) console.log(`\n${title} ${list.length}\n` + list.slice(0, 30).map(f).join('\n') + (list.length > 30 ? `\n  … 외 ${list.length - 30}` : '')); };
+    sec('받침을 잃은 주장', worse, ({ r, o }) => `  L${r.q.line + 1} [${o.kind}·${o.st.state} → ${r.kind}·${r.st.state}] ${short(r.q.text, 70)} — ${r.st.note}`);
+    sec('받침을 얻은 주장', better, ({ r, o }) => `  L${r.q.line + 1} [${o.st.state} → ${r.st.state}] ${short(r.q.text, 70)}`);
+    sec('종류·상태가 바뀐 다른 주장', res.claims.changed.filter((x) => !worse.includes(x) && !better.includes(x)), ({ r, o }) => `  L${r.q.line + 1} [${o.kind}·${o.st.state} → ${r.kind}·${r.st.state}] ${short(r.q.text, 70)}`);
+    sec('새 주장', res.claims.added, (r) => `  L${r.q.line + 1} [${r.kind}·${r.st.state}] ${short(r.q.text, 70)}`);
+    sec('사라진 주장', res.claims.removed, (r) => `  옛 L${r.q.line + 1} [${r.kind}] ${short(r.q.text, 70)}`);
+    sec('답을 잃은 제기 (전에는 응답이 있었음)', res.unpaid, (q) => `  L${q.line + 1} ${short(q.text, 80)}`);
+    sec('관계가 바뀐 연결', res.links.retyped, ({ e, n }) => `  ${relName(e.type)} → ${relName(n.type)}: L${nq(n.a).line + 1} → L${nq(n.b).line + 1} ${short(nq(n.a).text, 50)}`);
+    sec('끊긴 연결 (두 문장은 남아 있음)', res.links.removed.filter((x) => !x.gone), ({ e }) => `  ${relName(e.type)}: L${nq(map.get(e.a).j).line + 1} ${short(oq(e.a).text, 40)} → L${nq(map.get(e.b).j).line + 1} ${short(oq(e.b).text, 40)}`);
+    const goneN = res.links.removed.filter((x) => x.gone).length;
+    if (goneN) console.log(`\n문장이 지워져 함께 사라진 연결 ${goneN}`);
+    sec('새 연결', res.links.added, (e) => `  ${relName(e.type)}: L${nq(e.a).line + 1} ${short(nq(e.a).text, 40)} → L${nq(e.b).line + 1} ${short(nq(e.b).text, 40)}`);
+    return;
+  }
   if (cmd === 'claims') {
     // 주장 점검표: every claim of a note, or of a paper (main.tex and its \input files), with its state and evidence
     const files = TEX ? [path.resolve(file)].concat(texInputs(text).map((f) => path.join(path.dirname(path.resolve(file)), f)).filter((f) => fs.existsSync(f))) : [path.resolve(file)];
     const G = supportGraph(), rows = [];
     for (const f of files) {
       const S = G.load(f); if (!S) continue;
-      for (const r of claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(f + '#' + i, G.next))) {
+      for (const r of claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(f + '#' + i, G.next), S.R.ext)) {
         const q = r.q, tree = r.tree, st = r.st;
         const ev = st.evidence.slice(0, 3).map((n) => { const k = n.key.lastIndexOf('#'), S2 = G.load(n.key.slice(0, k)), q2 = S2 && S2.sents[Number(n.key.slice(k + 1))]; return q2 ? `${path.basename(n.key.slice(0, k))} L${q2.line + 1} ${short(q2.text, 40)}` : ''; });
         const pl = st.planned.slice(0, 3).map((n) => `[빈칸 ${n.info ? n.info.state || '미착수' : '?'}] ${n.info ? short(n.info.desc, 40) : n.key.slice(5)}`);

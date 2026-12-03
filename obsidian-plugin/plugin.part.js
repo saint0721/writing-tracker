@@ -395,12 +395,14 @@ class TrackerView extends ItemView {
       const tree = proofTree(key(s.i), (k) => supportersIn(g.edges, idx(k)).map((x) => ({ key: key(x.j), type: x.type, why: x.why })).concat(plannedSupporters(g.planned || [], idx(k), file.path)));
       this.plugin.proofBlock(box, tree, key(s.i), (k) => { const q = g.sents[idx(k)]; return { place: q.head !== s.head ? q.head : '', text: q.text, line: q.line }; }, (k) => { const q = g.sents[idx(k)]; this.plugin.jump(file, q.line, false, q.from); }, false);
     }
-    const blk = this.block(order.length ? `이어진 문장 ${order.length}` : '이어진 문장', box);
-    if (!order.length) blk.createDiv({ cls: 'wt-empty', text: '없음' });
+    // reference entries ([n] lines, 참고문헌 section) go to their own folded group under the body links
+    const refs = order.filter((j) => isRefSent(g.sents[j])), body0 = order.filter((j) => !isRefSent(g.sents[j]));
+    const blk = this.block(body0.length ? `이어진 문장 ${body0.length}` : '이어진 문장', box);
+    if (!body0.length) blk.createDiv({ cls: 'wt-empty', text: '없음' });
     const max = this.wide ? 60 : 24;
-    for (const j of order.slice(0, max)) {
+    const relRow = (parent, j) => {
       const q = g.sents[j];
-      const r = blk.createDiv({ cls: 'wt-row wt-rel' + (j < s.i ? ' is-before' : ' is-after') });
+      const r = parent.createDiv({ cls: 'wt-row wt-rel' + (j < s.i ? ' is-before' : ' is-after') });
       r.createSpan({ cls: 'wt-tag', text: [...links.get(j)].join('·') });
       const body = r.createDiv({ cls: 'wt-rel-body' });
       if (q.head && q.head !== s.head) body.createDiv({ cls: 'wt-rel-src', text: q.head });
@@ -408,8 +410,20 @@ class TrackerView extends ItemView {
       if (whys.has(j)) body.createDiv({ cls: 'wt-why', text: whys.get(j) });
       if (changed.has(j)) body.createDiv({ cls: 'wt-sub', text: '쓴 뒤 문장이 바뀜' });
       r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from));
+    };
+    for (const j of body0.slice(0, max)) relRow(blk, j);
+    if (body0.length > max) blk.createDiv({ cls: 'wt-empty', text: `외 ${body0.length - max}개` });
+    if (refs.length) {
+      const fold = blk.createDiv({ cls: 'wt-fold' });
+      const hd = fold.createDiv({ cls: 'wt-fold-head' }), fb = fold.createDiv({ cls: 'wt-fold-body' });
+      const draw = () => {
+        hd.setText(`${this.refOpen ? '▾' : '▸'} 참고문헌 · ${refs.length}`);
+        fb.empty();
+        if (this.refOpen) for (const j of refs) relRow(fb, j);
+      };
+      hd.onClickEvent(() => { this.refOpen = !this.refOpen; draw(); });
+      draw();
     }
-    if (order.length > max) blk.createDiv({ cls: 'wt-empty', text: `외 ${order.length - max}개` });
     // other notes: this sentence's links out, and links from other notes into this paragraph
     const far = [];
     for (const x of g.ext || []) if (x.s === s.i) far.push({ note: x.note, line: x.p ? x.p.start : (x.at && x.at.line) || 0, label: relLabel(x.out ? REL_BACK[x.type] : x.type), text: x.p ? x.p.show : (x.at && x.at.text) || '', why: x.why });
@@ -432,7 +446,7 @@ class TrackerView extends ItemView {
     this.curLines = new Set([...order.map((j) => g.sents[j].line), s.line]);
     if (g.recorded) {
       const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type, why: x.why })));
-      const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
+      const un = claimReport(g.sents, g.paras, this.last.rec, g.edges, treeOf, g.ext).filter((r) => r.st.state === '부족').map((r) => ({ key: String(r.q.i), place: r.q.head, text: r.q.text, note: r.st.note }));
       this.plugin.unprovedBlock(box, un, (k) => { const q = g.sents[Number(k)]; this.plugin.jump(file, q.line, false, q.from); });
     }
   }
@@ -488,8 +502,12 @@ class TrackerView extends ItemView {
       nodes.push({ p, qs, sec: secAt[p.start] || '머리', role: x ? x.role : '', label: x && x.intent ? x.intent : unmarkStr(p.show || qs[0].text) });
     }
     // weak claims (by kind) -> their paragraphs
-    const weak = new Set();
-    try { const key = (i) => '#' + i; for (const r of claimReport(g.sents, g.paras, this.last.rec, g.edges, (i) => proofTree(key(i), (k) => supportersIn(g.edges, Number(k.slice(1))).map((y) => ({ key: key(y.j), type: y.type }))))) if (r.st.state === '부족') weak.add(r.q.para); } catch (e) {}
+    // and, per paragraph, its claims and how many reach evidence (근거·예시) down the proof chain (주장 커버리지)
+    const weak = new Set(), claimsIn = new Map();
+    try { const key = (i) => '#' + i; for (const r of claimReport(g.sents, g.paras, this.last.rec, g.edges, (i) => proofTree(key(i), (k) => supportersIn(g.edges, Number(k.slice(1))).map((y) => ({ key: key(y.j), type: y.type }))), g.ext)) {
+      if (r.st.state === '부족') weak.add(r.q.para);
+      if (r.st.state !== '전제') { const c = claimsIn.get(r.q.para) || { n: 0, reach: 0 }; c.n++; if (r.st.evidence.length) c.reach++; claimsIn.set(r.q.para, c); }
+    } } catch (e) {}
     // paragraph links from sentence links
     const pa = (i) => (g.sents[i] ? g.sents[i].para : null), seen = new Set(), links = [];
     for (const e of g.edges) { const u = pa(e.a), v = pa(e.b); if (u == null || v == null || u === v) continue; const k = Math.min(u, v) + ':' + Math.max(u, v); if (seen.has(k)) continue; seen.add(k); links.push({ u, v, type: e.type }); }
@@ -514,7 +532,9 @@ class TrackerView extends ItemView {
       const hd = rows.createDiv({ cls: 'wt-arc-head wt-map-sec' + (sc.name === curSec ? ' is-current' : ''), attr: { style: `height:${HH}px` } });
       hd.createSpan({ cls: 'wt-map-caret', text: open ? '▾' : '▸' });
       hd.createSpan({ cls: 'wt-map-secname', text: sc.name });
-      hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${nw ? ' · 부족 ' + nw : ''}` });
+      const cc = sc.nodes.map((x) => claimsIn.get(x.p.idx)).filter(Boolean), cn = cc.reduce((a, c) => a + c.n, 0), cr = cc.reduce((a, c) => a + c.reach, 0);
+      const cnt = hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${cn ? ' · 근거 ' + cr + '/' + cn : ''}${nw ? ' · 부족 ' + nw : ''}` });
+      if (cn) setTooltip(cnt, `문단 ${n} · 주장 ${cn} 중 ${cr}개가 증명 사슬로 근거·예시까지 닿음${nw ? ' · 받침 부족 ' + nw : ''}`);
       hd.onClickEvent(() => { this.mapSecOpen.set(sc.name, !open); this.render(); });
       const headY = top + HH / 2; top += HH;
       if (!open) { for (const x of sc.nodes) y.set(x.p.idx, headY); continue; }
@@ -553,6 +573,10 @@ class TrackerView extends ItemView {
     for (const k of g.sents.skipped || []) { const h = k.head || '건너뛴 절'; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(k); }
     // 빈칸: what is still to be written or measured (wt.js slot), with its state
     const holes = (g.slots || []).filter((z) => !z.fill);
+    // 기록 점검 (wt.js lint): records that cannot be right as written — loops, reversed answers, duplicates, links
+    // without a reason, 근거 links whose sentence has no source of its own
+    const lint = (g.lint || []).filter((it) => g.sents[it.s[0]]);
+    if (lint.length) groups.set('기록 점검', lint.map((it) => { const q = g.sents[it.s[0]]; return { line: q.line, from: q.from, text: `[${LINT_NAME[it.rule]}] ${it.msg} — ${it.s.map((i) => 'L' + (g.sents[i].line + 1)).join(' · ')} ${q.text}` }; }));
     if (holes.length) groups.set('빈칸', holes.map((z) => ({ line: Math.max(0, (Number(z.line) || 1) - 1), from: 0, text: `[${z.state || '미착수'}] ${z.desc || z.id}${z.source ? ' (' + z.source + ')' : ''}` })));
     if (!this.mapOpen) this.mapOpen = new Set();
     for (const [h, list] of groups) {
@@ -561,7 +585,7 @@ class TrackerView extends ItemView {
       const body = box.createDiv({ cls: 'wt-fold-body' });
       const draw = () => {
         const open = this.mapOpen.has(h);
-        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === '빈칸' ? '개 (아직 쓰거나 재지 않은 곳)' : '줄 (추적 안 함)'}`);
+        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === '빈칸' ? '개 (아직 쓰거나 재지 않은 곳)' : h === '기록 점검' ? '개 (기록이 맞는지 다시 볼 곳)' : '줄 (추적 안 함)'}`);
         body.empty();
         if (!open) return;
         for (const q of list) { const r = body.createDiv({ cls: 'wt-arc-row wt-fold-row' }); r.setText(unmarkStr(q.text)); setTooltip(r, `L${q.line + 1}  ${q.text.slice(0, 300)}`); r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from || 0)); }
@@ -975,7 +999,7 @@ module.exports = class WritingTracker extends Plugin {
     const others = new Map();
     for (const n of extNotes(rec)) { try { others.set(n, paragraphs(require('fs').readFileSync(require('path').join(this.app.vault.adapter.getBasePath(), n), 'utf8'))); } catch (e) { others.set(n, null); } }
     const R = recordedRelations(sents, rec, others);
-    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, cites: citeChecks(sents, rec) }; this.graphs.set(path, g); return g; }
+    if (R.any) { g = { text, stamp, paras, sents, edges: R.edges, ext: R.ext, planned: R.planned, slots: (rec && rec.slots) || [], lost: R.lost.length, recorded: true, cites: citeChecks(sents, rec), lint: lintRecord(sents, R, rec) }; this.graphs.set(path, g); return g; }
     g = { text, stamp, paras, sents, edges: sentenceRelations(sents, null), ext: [], recorded: false, cites: citeChecks(sents, rec) };
     this.graphs.set(path, g);
     return g;
@@ -1279,10 +1303,22 @@ module.exports = class WritingTracker extends Plugin {
     this.app.workspace.setActiveLeaf(leaf, { focus: true });
     const view = leaf.view;
     if (view.getMode && view.getMode() === 'preview') {
-      view.previewMode.applyScroll(line);
+      // centered, as the editor branch does; the public applyScroll puts the line at the top
+      const rd = view.previewMode.renderer;
+      if (!(rd && rd.applyScroll && rd.applyScroll(line, { center: true }))) view.previewMode.applyScroll(line);
       // reading view: the sentence there becomes the current one, as a cursor move does in the editor
       const g = this.graph(file.path, view.data), q = sentenceAt(g.sents, line, ch);
       if (q) { this.file = file; this.onSentence(file.path, q.i); setTimeout(() => this.rvRepaint(), 300); }
+      // reading view draws sections lazily with guessed heights, so the first scroll drifts as they render:
+      // re-center on the sentence's drawn place a few times while the layout settles
+      const recenter = () => {
+        const box = rd && rd.previewEl; if (!box) return;
+        const x = q && rvLocate(view.previewMode.containerEl, g, q.line).find((y) => y.q.i === q.i), r = x && rvRange(x.ix, x.f, x.t);
+        if (!r) { if (rd.applyScroll) rd.applyScroll(line, { center: true }); return; }
+        const b = r.getBoundingClientRect(), e = box.getBoundingClientRect(), d = (b.top + Math.min(b.height, e.height / 2) / 2) - (e.top + e.height / 2);
+        if (Math.abs(d) > 30) box.scrollTop += d;
+      };
+      for (const ms of [120, 400, 900]) setTimeout(recenter, ms);
     }
     else { const pos = { line, ch }; view.editor.setCursor(pos); view.editor.scrollIntoView({ from: pos, to: pos }, true); }
   }
