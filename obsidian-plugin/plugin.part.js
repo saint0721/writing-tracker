@@ -3,7 +3,7 @@
 // setup/payoff coverage, lines to re-check after a definition or source changes, term and number
 // consistency, required links, unsupported strong claims, undefined first mentions, and lines
 // changed since a saved checkpoint.
-const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, loadPdfJs } = require('obsidian');
+const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, Modal, loadPdfJs } = require('obsidian');
 const PAPER_VIEW = 'writing-tracker-paper', PDF_VIEW = 'writing-tracker-pdf';
 
 const VIEW = 'writing-tracker-view';
@@ -608,6 +608,42 @@ const expandHome = (p) => String(p).replace(/^~(?=\/)/, require('os').homedir())
 function gitTop(dir) { try { return require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return null; } }
 const TEX_ENV = () => Object.assign({}, process.env, { PATH: `/opt/homebrew/bin:/Library/TeX/texbin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH || ''}` });
 
+// Before PDF export (2026-12-03): what breaks in the PDF, what is unfinished, what to check; a row jumps to its line,
+// and a button goes on to Obsidian's own Export to PDF.
+class ExportCheckModal extends Modal {
+  constructor(app, plugin, file, items) { super(app); this.plugin = plugin; this.file = file; this.items = items; }
+  onOpen() {
+    const { contentEl, titleEl } = this;
+    titleEl.setText('PDF 내보내기 전 점검');
+    contentEl.addClass('wt-export');
+    const n = (g) => this.items.filter((x) => x.group === g).length;
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.items.length ? `깨짐 ${n('깨짐')} · 미완성 ${n('미완성')} · 확인 ${n('확인')}` : 'PDF에서 걸릴 것이 없음' });
+    const HELP = { 깨짐: 'PDF에서 틀리게 찍히는 것', 미완성: '아직 덜 쓴 것', 확인: '외부 전달본이면 다시 볼 것' };
+    for (const g of EXPORT_GROUPS) {
+      const xs = this.items.filter((x) => x.group === g); if (!xs.length) continue;
+      const sec = contentEl.createDiv({ cls: 'wt-export-group is-' + (g === '깨짐' ? 'broken' : g === '미완성' ? 'open' : 'check') });
+      sec.createDiv({ cls: 'wt-export-head', text: `${g} ${xs.length}` }).createSpan({ cls: 'wt-export-help', text: ' ' + HELP[g] });
+      for (const x of xs) {
+        const row = sec.createDiv({ cls: 'wt-export-row' });
+        row.createSpan({ cls: 'wt-export-line', text: 'L' + (x.line + 1) });
+        row.createSpan({ cls: 'wt-export-kind', text: x.kind });
+        row.createSpan({ cls: 'wt-export-msg', text: x.msg });
+        row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
+      }
+    }
+    const bar = contentEl.createDiv({ cls: 'modal-button-container' });
+    const go = bar.createEl('button', { cls: 'mod-cta', text: 'PDF로 내보내기' });
+    go.onClickEvent(async () => {
+      this.close();
+      const leaf = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === this.file);
+      if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
+      this.app.commands.executeCommandById('workspace:export-pdf');
+    });
+    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
 class PaperSuggest extends SuggestModal {
   constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('논문 고르기'); }
   getSuggestions(q) { return this.plugin.papers().filter((x) => (x.name + x.main).toLowerCase().includes(q.toLowerCase())); }
@@ -983,9 +1019,31 @@ module.exports = class WritingTracker extends Plugin {
         this.ensureTimer = setTimeout(() => this.ensureSide(false), 800);
       }));
     });
+    this.addCommand({ id: 'check-before-pdf-export', name: 'Check before PDF export', checkCallback: (checking) => {
+      const v = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!v || !v.file) return false;
+      if (!checking) this.exportCheck(v.file);
+      return true;
+    } });
     this.addCommand({ id: 'export-glossary', name: 'Export glossary of the current note', callback: async () => {
       if (!this.file) return; const a = analyzeNote(this.app, this.file, await this.app.vault.cachedRead(this.file)); this.exportGlossary(this.file, a);
     } });
+  }
+
+  // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
+  async exportCheck(file) {
+    const text = await this.app.vault.cachedRead(file);
+    let rec = null; try { rec = JSON.parse(require('fs').readFileSync(this.recFile(file.path), 'utf8')); } catch (e) {}
+    const items = exportCheck(text, rec);
+    try {
+      const g = this.graph(file.path, text);
+      if (g.recorded) {
+        const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type })));
+        for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
+      }
+    } catch (e) { console.error('writing-tracker: export check claims', e); }
+    items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
+    new ExportCheckModal(this.app, this, file, items).open();
   }
 
   // Sentence graph of a note: rules at once, meaning when the local server answers (cached per note).

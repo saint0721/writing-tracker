@@ -3,7 +3,7 @@
 // setup/payoff coverage, lines to re-check after a definition or source changes, term and number
 // consistency, required links, unsupported strong claims, undefined first mentions, and lines
 // changed since a saved checkpoint.
-const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, loadPdfJs } = require('obsidian');
+const { Plugin, ItemView, MarkdownView, TFile, setTooltip, PluginSettingTab, Setting, Notice, SuggestModal, Modal, loadPdfJs } = require('obsidian');
 const PAPER_VIEW = 'writing-tracker-paper', PDF_VIEW = 'writing-tracker-pdf';
 
 const VIEW = 'writing-tracker-view';
@@ -1120,7 +1120,77 @@ function context(a, line) {
   return { line, text: u ? u.text : null, role: a.rel.role.get(line) || null, defines, dependsOn, dependents };
 }
 
-if (typeof module !== 'undefined') module.exports = { analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage };
+
+// ---------- before PDF export (2026-12-03) ----------
+// What will look wrong or unfinished in the PDF, from the note text (and its record's open slots). Each item:
+// { line (0-based), group: '깨짐' | '미완성' | '확인', kind, msg }. Line numbers of the whole note, frontmatter included.
+const EXPORT_GROUPS = ['깨짐', '미완성', '확인'];
+function exportCheck(text, rec) {
+  const lines = text.split('\n'), out = [];
+  const add = (line, group, kind, msg) => out.push({ line, group, kind, msg });
+  // skip frontmatter and fenced code
+  const skip = new Set();
+  let k0 = 0;
+  if (lines[0] === '---') { for (let k = 1; k < lines.length; k++) { if (lines[k] === '---') { for (let j = 0; j <= k; j++) skip.add(j); k0 = k + 1; break; } } }
+  let fence = false;
+  lines.forEach((l, k) => { if (/^\s*(```|~~~)/.test(l)) { fence = !fence; skip.add(k); } else if (fence) skip.add(k); });
+  const body = (k) => !skip.has(k);
+  const strip = (l) => l.replace(/`[^`]*`/g, '').replace(/%%[^%]*%%/g, '');
+  // the reference list: lines after the last References-type heading
+  let refHead = -1;
+  lines.forEach((l, k) => { if (body(k) && /^#{1,6}\s+.*(references|bibliography|참고문헌|출처)\s*$/i.test(l)) refHead = k; });
+  const isRefLine = (k) => refHead >= 0 && k > refHead;
+  // labels defined ({#tab:x}) and used (@tab:x)
+  const defined = new Set();
+  lines.forEach((l, k) => { if (!body(k)) return; for (const m of l.matchAll(/\{#((?:tab|fig|hyp|box|def|rq):[^}\s]+)\}/g)) defined.add(m[1]); });
+  // reference entries [n] under the reference heading, and citations [n] in the text
+  const entries = new Map(), cited = new Map();
+  lines.forEach((l, k) => {
+    if (!body(k)) return;
+    const t = strip(l);
+    if (isRefLine(k)) { const m = /^\s*(?:[-*+]\s+|\d+\.\s+)?\\?\[(\d+)\\?\]/.exec(t); if (m) entries.set(Number(m[1]), k); return; }
+    for (const m of t.matchAll(/(?<![\\!\]])\[(\d+(?:\s*[,–-]\s*\d+)*)\](?!\()/g)) {
+      for (const part of m[1].split(',')) { const r = part.trim().split(/\s*[–-]\s*/).map(Number); const [a, b] = r.length === 2 ? r : [r[0], r[0]]; for (let n = a; n <= b && n - a < 200; n++) if (!cited.has(n)) cited.set(n, k); }
+    }
+  });
+  let firstH2 = lines.findIndex((l, k) => body(k) && /^##\s/.test(l));
+  let figureCallouts = 0;
+  lines.forEach((l, k) => {
+    if (!body(k)) return;
+    const t = strip(l);
+    // 깨짐
+    for (const m of t.matchAll(/(?<![\w@])@((?:tab|fig|hyp|box|def|rq):[^\s.,;:)\]}]+?)(?=[\s.,;:)\]}]|[가-힣]|$)/g)) {
+      const id = m[1]; let ok = defined.has(id);
+      if (!ok) for (const d of defined) if (id.startsWith(d)) { ok = true; break; }   // a Korean particle glued to the id
+      if (!ok) add(k, '깨짐', '참조', `@${id}: 이 이름의 표·그림·상자가 없어 PDF에 빨간 원문으로 찍힘`);
+    }
+    if (isRefLine(k) && /^\s*[-*+]\s+\[\d+\]/.test(l)) add(k, '깨짐', '참고문헌', '`- [n]`은 체크박스로 바뀜: `\\[n\\]`로 쓰기');
+    if (/^\s*(표|Table|Tab\.|그림|Figure|Fig\.)\s*\d+\s*[.:：]/.test(t)) add(k, '깨짐', '캡션', '손으로 단 번호: PDF 번호와 겹쳐 두 번 찍힘 (`표: 제목` 꼴로)');
+    if (/^\s*(표|Table|Tab\.)\s*[:：]\s*\S/.test(t)) {
+      let j = k + 1; while (j < lines.length && !lines[j].trim()) j++;
+      if (!/^\s*\|/.test(lines[j] || '')) add(k, '깨짐', '캡션', '표 캡션 아래 표가 없음 (캡션과 표 사이에는 빈 줄 하나만)');
+    }
+    // 미완성
+    if (/^\s*>\s*\[!figure\]/i.test(l)) { figureCallouts++; add(k, '미완성', '그림 자리', '아직 그리지 않은 그림: ' + l.replace(/^\s*>\s*\[!figure\]\s*/i, '').slice(0, 50)); }
+    if (/\\todo|\bTODO\b|작성 예정|\bTBD\b|\?\?\?/.test(t)) add(k, '미완성', '쓸 자리', t.trim().slice(0, 60));
+    // 확인
+    if (/(?<!!)\[\[[^\]]+\]\]/.test(t)) add(k, '확인', '위키링크', 'PDF에서 열리지 않는 노트 링크 (외부 전달본이면 일반 글로)');
+    if (isRefLine(k) && /(?<!\]\()https?:\/\/\S+/.test(t.replace(/\[[^\]]*\]\([^)]*\)/g, ''))) add(k, '확인', '참고문헌', '맨 URL: `[저자, 제목, 매체, 연도](URL)` 꼴로');
+    if (/^\s*\|/.test(t) && !/^\s*\|/.test(lines[k - 1] || '') && k > firstH2 && firstH2 >= 0 && !/!\[\[[^\]]+\.(png|jpe?g|gif|svg|webp)/i.test(lines.slice(k, k + 4).join(' '))) {
+      let j = k - 1; while (j >= 0 && !lines[j].trim()) j--;
+      if (!/^\s*(표|Table|Tab\.)\s*\d*\s*[.:：]/.test(lines[j] || '')) add(k, '확인', '표', '캡션 없는 본문 표: PDF에서 번호 없이 나감');
+    }
+  });
+  for (const [n, k] of cited) if (refHead >= 0 && !entries.has(n)) add(k, '깨짐', '인용', `[${n}]: 참고문헌에 ${n}번 항목이 없음`);
+  if (refHead < 0 && cited.size) { const [n, k] = [...cited][0]; add(k, '깨짐', '인용', `[${n}] 등 인용 번호가 있는데 참고문헌 절이 없음`); }
+  for (const [n, k] of entries) if (!cited.has(n)) add(k, '확인', '참고문헌', `${n}번은 본문에서 인용되지 않음`);
+  if (refHead >= 0) { let j = refHead - 1; while (j >= 0 && !lines[j].trim()) j--; if ((lines[j] || '').trim() !== '---') add(refHead, '확인', '참고문헌', '참고문헌 위에 `---`가 없음 (PDF 쪽 나눔·구분선)'); }
+  for (const z of (rec && rec.slots) || []) if (!z.fill) add(Math.max(0, (z.line || 1) - 1), '미완성', '빈칸', `빈칸 ${z.id} [${z.state || '미착수'}] ${z.desc || ''}`.slice(0, 80));
+  out.sort((a, b) => EXPORT_GROUPS.indexOf(a.group) - EXPORT_GROUPS.indexOf(b.group) || a.line - b.line);
+  return out;
+}
+
+if (typeof module !== 'undefined') module.exports = { exportCheck, EXPORT_GROUPS, analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage };
 // The panel's own entry: frontmatter from Obsidian's cache, links resolved by Obsidian.
 function analyzeNote(app, file, text) {
   const fm = (app.metadataCache.getFileCache(file) || {}).frontmatter || {};
@@ -1721,6 +1791,42 @@ const expandHome = (p) => String(p).replace(/^~(?=\/)/, require('os').homedir())
 function gitTop(dir) { try { return require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return null; } }
 const TEX_ENV = () => Object.assign({}, process.env, { PATH: `/opt/homebrew/bin:/Library/TeX/texbin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH || ''}` });
 
+// Before PDF export (2026-12-03): what breaks in the PDF, what is unfinished, what to check; a row jumps to its line,
+// and a button goes on to Obsidian's own Export to PDF.
+class ExportCheckModal extends Modal {
+  constructor(app, plugin, file, items) { super(app); this.plugin = plugin; this.file = file; this.items = items; }
+  onOpen() {
+    const { contentEl, titleEl } = this;
+    titleEl.setText('PDF 내보내기 전 점검');
+    contentEl.addClass('wt-export');
+    const n = (g) => this.items.filter((x) => x.group === g).length;
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.items.length ? `깨짐 ${n('깨짐')} · 미완성 ${n('미완성')} · 확인 ${n('확인')}` : 'PDF에서 걸릴 것이 없음' });
+    const HELP = { 깨짐: 'PDF에서 틀리게 찍히는 것', 미완성: '아직 덜 쓴 것', 확인: '외부 전달본이면 다시 볼 것' };
+    for (const g of EXPORT_GROUPS) {
+      const xs = this.items.filter((x) => x.group === g); if (!xs.length) continue;
+      const sec = contentEl.createDiv({ cls: 'wt-export-group is-' + (g === '깨짐' ? 'broken' : g === '미완성' ? 'open' : 'check') });
+      sec.createDiv({ cls: 'wt-export-head', text: `${g} ${xs.length}` }).createSpan({ cls: 'wt-export-help', text: ' ' + HELP[g] });
+      for (const x of xs) {
+        const row = sec.createDiv({ cls: 'wt-export-row' });
+        row.createSpan({ cls: 'wt-export-line', text: 'L' + (x.line + 1) });
+        row.createSpan({ cls: 'wt-export-kind', text: x.kind });
+        row.createSpan({ cls: 'wt-export-msg', text: x.msg });
+        row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
+      }
+    }
+    const bar = contentEl.createDiv({ cls: 'modal-button-container' });
+    const go = bar.createEl('button', { cls: 'mod-cta', text: 'PDF로 내보내기' });
+    go.onClickEvent(async () => {
+      this.close();
+      const leaf = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === this.file);
+      if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
+      this.app.commands.executeCommandById('workspace:export-pdf');
+    });
+    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
 class PaperSuggest extends SuggestModal {
   constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('논문 고르기'); }
   getSuggestions(q) { return this.plugin.papers().filter((x) => (x.name + x.main).toLowerCase().includes(q.toLowerCase())); }
@@ -2096,9 +2202,31 @@ module.exports = class WritingTracker extends Plugin {
         this.ensureTimer = setTimeout(() => this.ensureSide(false), 800);
       }));
     });
+    this.addCommand({ id: 'check-before-pdf-export', name: 'Check before PDF export', checkCallback: (checking) => {
+      const v = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!v || !v.file) return false;
+      if (!checking) this.exportCheck(v.file);
+      return true;
+    } });
     this.addCommand({ id: 'export-glossary', name: 'Export glossary of the current note', callback: async () => {
       if (!this.file) return; const a = analyzeNote(this.app, this.file, await this.app.vault.cachedRead(this.file)); this.exportGlossary(this.file, a);
     } });
+  }
+
+  // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
+  async exportCheck(file) {
+    const text = await this.app.vault.cachedRead(file);
+    let rec = null; try { rec = JSON.parse(require('fs').readFileSync(this.recFile(file.path), 'utf8')); } catch (e) {}
+    const items = exportCheck(text, rec);
+    try {
+      const g = this.graph(file.path, text);
+      if (g.recorded) {
+        const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type })));
+        for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
+      }
+    } catch (e) { console.error('writing-tracker: export check claims', e); }
+    items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
+    new ExportCheckModal(this.app, this, file, items).open();
   }
 
   // Sentence graph of a note: rules at once, meaning when the local server answers (cached per note).

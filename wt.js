@@ -23,6 +23,8 @@
 //                                             --rule 순환,방향 to show only some rules
 //   node wt.js cover   <note.md | main.tex>  주장 커버리지: claims per section by state, how many reach evidence, the opening claims
 //   node wt.js argdiff <note.md> [--since REF]  논증 diff: claims and links added, removed or changed since REF (default HEAD)
+//   node wt.js export  <note.md>              before PDF export: what breaks in the PDF (refs, citations, captions), what is unfinished
+//                                             (figure placeholders, TODO, open slots), and what to check (wiki links, bare URLs, claims without support)
 //   add --json for machine output
 //
 // Intent records live outside the note, in <vault>/.wt/<note path>.json, anchored by paragraph text.
@@ -30,7 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const yaml = require('js-yaml');
-const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage } = require('./obsidian-plugin/core.js');
+const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage, exportCheck, EXPORT_GROUPS } = require('./obsidian-plugin/core.js');
 // LaTeX papers are read where they are; their records live in the paper repo's .wt/ (set in main)
 let TEX = false;
 const VAULT_DEFAULT = path.join(require('os').homedir(), 'Workspace', 'Obsidian');
@@ -662,6 +664,23 @@ function main() {
     const goneN = res.links.removed.filter((x) => x.gone).length;
     if (goneN) console.log(`\n문장이 지워져 함께 사라진 연결 ${goneN}`);
     sec('새 연결', res.links.added, (e) => `  ${relName(e.type)}: L${nq(e.a).line + 1} ${short(nq(e.a).text, 40)} → L${nq(e.b).line + 1} ${short(nq(e.b).text, 40)}`);
+    return;
+  }
+  if (cmd === 'export') {
+    // 내보내기 전 점검: the note's own checks plus its claims without what their kind needs (when it has records)
+    const items = exportCheck(text, readRec(file));
+    try {
+      const G = supportGraph(), S = G.load(path.resolve(file));
+      if (S && S.rec && Array.isArray(S.rec.links) && S.rec.links.length) {
+        for (const r of claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(path.resolve(file) + '#' + i, G.next), S.R.ext))
+          if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${short(r.q.text, 50)} — ${r.st.note}` });
+      }
+    } catch (e) { if (process.env.WT_DEBUG) console.error(e); /* a note without records: text checks only */ }
+    items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
+    if (json) return console.log(JSON.stringify(items.map((x) => Object.assign({}, x, { line: x.line + 1 }))));
+    const n = (g) => items.filter((x) => x.group === g).length;
+    console.log(`내보내기 전 점검: 깨짐 ${n('깨짐')}, 미완성 ${n('미완성')}, 확인 ${n('확인')}`);
+    for (const g of EXPORT_GROUPS) { const xs = items.filter((x) => x.group === g); if (!xs.length) continue; console.log(`\n## ${g}`); for (const x of xs) console.log(`  L${x.line + 1} [${x.kind}] ${x.msg}`); }
     return;
   }
   if (cmd === 'claims') {

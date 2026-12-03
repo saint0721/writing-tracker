@@ -126,6 +126,14 @@ track_claims: ["처음으로", "최초"]         # optional; strong words that n
 - 주장 커버리지 (`wt.js cover <note.md | main.tex>`, core.js `coverage`): per `##` section (a paper: per file's section), claims by state (갖춤 예정 부족 전제) and how many reach 근거·예시 down the proof chain; then the opening claims (초록·서론·개요·필요성·배경, else the first section with claims), each marked ● reaches evidence, ○ backed otherwise (citation, reason), ✗ 부족. The map's section rows show `근거 r/n`.
 - 논증 diff (`wt.js argdiff <file> [--since REF]`): the note and its record at REF (git) against now — claims added, removed, and those whose kind or state changed (받침을 잃은 주장 first), promises that had an answer and lost it, links whose relation changed, links cut while both sentences stay, and how many links went with deleted sentences. Sentences are matched by their text anchors. CLI only.
 
+## Before PDF export (2026-12-03)
+
+- Command `Check before PDF export` (and `wt.js export <note.md>`): one list of what to fix before Obsidian's Export to PDF, in three groups. Click a row to go to its line; the window's `PDF로 내보내기` button goes on to the export.
+  - 깨짐 (prints wrong): `@tab:`/`@fig:`/`@hyp:` references without a matching `{#…}` name, citation numbers with no reference entry (or no reference section), `- [n]` reference lines that become checkboxes, hand-numbered captions (`표 1.` prints twice with the theme's numbers), a table caption with no table under it.
+  - 미완성 (unfinished): figure placeholders (`> [!figure]`), TODO / 작성 예정 / `\todo`, open slots (빈칸) of the note's record.
+  - 확인 (check for a shared copy): wiki links (they do not open in a PDF), bare URLs in the references, references never cited, no `---` above the references, uncaptioned body tables (printed without a number), and, for a recorded note, claims without what their kind needs.
+- The checks read only the note's text and its record; nothing is changed.
+
 ## No embeddings (2026-11-27)
 - Relations are written by the agent that writes the text; nothing is embedded. What matters is how sentences connect inside a document — a claim, and where in the same document it is supported, spelled out or proven — not which documents resemble each other. The local embedding server (`relate.py`, related paragraphs and meaning-based guesses) was removed; notes without records show only the connective and structure guesses. Sources in other notes are found by reading and searching (grep), not by similarity.
 

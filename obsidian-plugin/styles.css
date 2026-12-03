@@ -417,3 +417,16 @@
 .wt .wt-rel > .wt-tag { align-self: flex-start; }
 .wt .wt-intent { flex-direction: column; align-items: stretch; gap: 2px; }
 .wt .wt-cite { flex-direction: column; align-items: stretch; gap: 1px; }
+
+/* PDF 내보내기 전 점검 */
+.wt-export { font-size: var(--font-ui-small); }
+.wt-export-sum { margin-bottom: 10px; color: var(--text-muted); }
+.wt-export-group { margin-bottom: 12px; }
+.wt-export-head { font-weight: var(--font-semibold); margin-bottom: 4px; }
+.wt-export-group.is-broken .wt-export-head { color: var(--text-error); }
+.wt-export-help { font-weight: normal; color: var(--text-faint); }
+.wt-export-row { display: flex; gap: 8px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+.wt-export-row:hover { background: var(--background-modifier-hover); }
+.wt-export-line { flex: 0 0 3.2em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.wt-export-kind { flex: 0 0 5.5em; color: var(--text-muted); }
+.wt-export-msg { flex: 1; }
