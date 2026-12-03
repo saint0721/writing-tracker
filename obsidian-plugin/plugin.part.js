@@ -1297,7 +1297,60 @@ module.exports = class WritingTracker extends Plugin {
       for (const x of xs.sort((a, b) => b.ch - a.ch)) L = L.slice(0, x.ch) + x.html + L.slice(x.ch);
       lines[ln] = L;
     }
+    // the document map, cut by section: under each ## / ### heading, that section's paragraphs and their links
+    const maps = this.sectionMaps(g, rec, text.split('\n'), rows);
+    for (const m of maps.sort((a, b) => b.line - a.line)) lines.splice(m.line + 1, 0, '', m.svg, '');
     return lines.join('\n');
+  }
+
+  // One inline SVG per section (## or ###) with at least two paragraphs: a row per paragraph (a dot for its role, red
+  // when a claim in it is short of support; its intent or first words), arcs on the left between paragraphs of the
+  // section that are linked, and on the right the other sections it links to. Inline SVG (not an image file), so the
+  // theme and SRP Citations do not count it as a figure and the copy's figure numbers stay those of the note.
+  sectionMaps(g, rec, lines, claimRows) {
+    const xml = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const L = linkIntents(g.paras, rec, null);
+    const heads = []; lines.forEach((l, i) => { const m = /^(#{2,3})\s+(.*)$/.exec(l); if (m) heads.push({ line: i, level: m[1].length, name: plain(m[2]) }); });
+    const secOf = (ln) => { let h = null; for (const x of heads) { if (x.line <= ln) h = x; else break; } return h; };
+    const sentsOf = new Map(); for (const q of g.sents) { if (!sentsOf.has(q.para)) sentsOf.set(q.para, []); sentsOf.get(q.para).push(q); }
+    const weak = new Set(claimRows.filter((r) => r.st.state === '부족').map((r) => r.q.para));
+    const nodes = [];
+    for (const p of g.paras) {
+      const qs = sentsOf.get(p.idx) || []; if (!qs.length || qs.every((q) => isRefSent(q))) continue;
+      const h = secOf(p.start); if (!h || /검토 메모|작업 메모|제출본에서 삭제|참고문헌|references|bibliography|출처/i.test(h.name)) continue;
+      const x = L.byPara.get(p.idx);
+      nodes.push({ p, h, role: x ? x.role : '', label: plain(x && x.intent ? x.intent : (p.show || qs[0].text)) });
+    }
+    const pa = (i) => (g.sents[i] ? g.sents[i].para : null), seen = new Set(), links = [];
+    for (const e of g.edges) { const u = pa(e.a), v = pa(e.b); if (u == null || v == null || u === v) continue; const k = Math.min(u, v) + ':' + Math.max(u, v); if (!seen.has(k)) { seen.add(k); links.push([u, v]); } }
+    const byPara = new Map(nodes.map((n) => [n.p.idx, n]));
+    const tag = (h) => (/^([\d.]*\d)/.exec(h.name) || [])[1] || h.name.slice(0, 8);
+    const COLOR = { 문제: '#d97706', 배경: '#d97706', 주장: '#2f2a28', 근거: '#2563eb', 정의: '#2563eb', 방법: '#16a34a', 계획: '#16a34a', 정리: '#7c3aed', 전환: '#7c3aed' };
+    const out = []; let first = true;
+    for (const h of heads) {
+      const ns = nodes.filter((n) => n.h === h); if (ns.length < 2) continue;
+      const RH = 17, TOP = first ? 18 : 4, W = 640, AX = 56, TX = 70, EX = 560;
+      const y = new Map(ns.map((n, k) => [n.p.idx, TOP + k * RH + RH / 2]));
+      const H = TOP + ns.length * RH + 4;
+      const parts = [];
+      if (first) parts.push(`<text x="0" y="11" font-size="9.5" fill="#8a7f7b">문서 지도 (검토용) · 점: 문단 역할 · 빨강: 받침 부족 · 왼쪽 호: 이 절 안의 연결 · 오른쪽: 이어진 다른 절</text>`);
+      for (const [u, v] of links) {
+        if (!y.has(u) || !y.has(v)) continue;
+        const ya = y.get(u), yb = y.get(v), d = Math.min(AX - 6, 6 + Math.sqrt(Math.abs(yb - ya)) * 2.4);
+        parts.push(`<path d="M ${AX} ${ya} C ${AX - d} ${ya}, ${AX - d} ${yb}, ${AX} ${yb}" fill="none" stroke="#9a8f8a" stroke-width="0.9" opacity="0.7"/>`);
+      }
+      for (const n of ns) {
+        const yy = y.get(n.p.idx), wk = weak.has(n.p.idx);
+        parts.push(`<circle cx="${AX + 5}" cy="${yy}" r="3.4" fill="${wk ? '#cd2623' : COLOR[n.role] || '#c8c2bf'}"${wk ? ' stroke="#cd2623" stroke-opacity="0.3" stroke-width="3"' : ''}/>`);
+        const lab = n.label.length > 46 ? n.label.slice(0, 45) + '…' : n.label;
+        parts.push(`<text x="${TX}" y="${yy + 3.8}" font-size="10.5" fill="${wk ? '#cd2623' : '#4a4441'}">${xml(lab)}</text>`);
+        const ext = [...new Set(links.filter(([u, v]) => u === n.p.idx || v === n.p.idx).map(([u, v]) => byPara.get(u === n.p.idx ? v : u)).filter((m) => m && m.h !== h).map((m) => tag(m.h)))];
+        if (ext.length) parts.push(`<text x="${EX}" y="${yy + 3.8}" font-size="9.5" fill="#8a7f7b">↔ ${xml(ext.slice(0, 3).join(' · ') + (ext.length > 3 ? ' …' : ''))}</text>`);
+      }
+      out.push({ line: h.line, svg: `<svg xmlns="http://www.w3.org/2000/svg" class="wt-secmap" viewBox="0 0 ${W} ${H}" width="100%" font-family="Apple SD Gothic Neo, Noto Sans KR, sans-serif">${parts.join('')}</svg>` });
+      first = false;
+    }
+    return out;
   }
 
   // Export the note with the margin notes: a temporary copy beside it ("<name> (검토본)"), exported with Obsidian's own

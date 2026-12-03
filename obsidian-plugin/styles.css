@@ -456,3 +456,6 @@
 .wt-review .wt-rv.is-weak b { color: var(--text-error); }
 .wt-review .wt-rv.is-planned, .wt-review .wt-rv.is-slot { border-left-style: dashed; }
 .wt-review .callout .wt-rv, .wt-review td .wt-rv { float: none; display: block; width: auto; margin: 0.2em 0 0; }
+
+/* the section maps of a review copy: full text width, a little air below, never split across pages */
+.wt-review svg.wt-secmap { display: block; max-width: 100%; height: auto; margin: 0.2em 0 0.8em; break-inside: avoid; }
