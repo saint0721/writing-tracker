@@ -1858,7 +1858,7 @@ class ExportCheckModal extends Modal {
       if (this.appendix) return this.plugin.exportReviewCopy(this.file);
       const leaf = this.app.workspace.getLeavesOfType('markdown').find((l) => l.view.file === this.file);
       if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
-      this.app.commands.executeCommandById('workspace:export-pdf');
+      this.plugin.pdfExport(this.file);
     });
     bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
   }
@@ -2259,13 +2259,14 @@ class TrackerSettings extends PluginSettingTab {
     const el = this.containerEl; el.empty();
     const p = this.plugin;
     new Setting(el).setName('항상 표시').setDesc('오른쪽 사이드바에 추적 탭을 늘 둠. 닫혀도 다시 만듦').addToggle((t) => t.setValue(p.data.autoOpen).onChange(async (v) => { p.data.autoOpen = v; await p.saveData(p.data); }));
+    new Setting(el).setName('PDF 내보내기 전에 점검').setDesc('Obsidian의 PDF로 내보내기를 누르면 점검 창(깨짐·미완성·확인, 분량, 검토용 부록)이 먼저 뜸. 창에서 바로 내보낼 수 있음').addToggle((t) => t.setValue(p.data.checkOnExport).onChange(async (v) => { p.data.checkOnExport = v; await p.saveData(p.data); }));
     new Setting(el).setName('문장 연결 표시').setDesc('편집 화면에서 커서를 둔 문장과 이어진 문장에 밑줄과 관계 이름을 붙임').addToggle((t) => t.setValue(p.data.sentOn).onChange(async (v) => { p.data.sentOn = v; await p.saveData(p.data); p.redraw(); }));
   }
 }
 
 module.exports = class WritingTracker extends Plugin {
   async onload() {
-    this.data = Object.assign({ defs: {}, acks: {}, checkpoints: {}, findings: {}, autoOpen: true, script: '' }, (await this.loadData()) || {});
+    this.data = Object.assign({ defs: {}, acks: {}, checkpoints: {}, findings: {}, autoOpen: true, script: '', checkOnExport: true }, (await this.loadData()) || {});
     this.graphs = new Map();
     if (this.data.sentOn == null) this.data.sentOn = true;
     this.registerEditorExtension(sentenceExtension(this));
@@ -2326,6 +2327,7 @@ module.exports = class WritingTracker extends Plugin {
         if (tv.cursorLine !== line) tv.cursorLine = line;
       }
     }, 600));
+    this.app.workspace.onLayoutReady(() => this.hookPdfExport());
     this.app.workspace.onLayoutReady(async () => {
       const v = this.app.workspace.getActiveViewOfType(MarkdownView); if (v && v.file) this.file = v.file;
       if (this.data.autoOpen) await this.ensureSide(false);
@@ -2409,6 +2411,33 @@ module.exports = class WritingTracker extends Plugin {
     new ReviewModal(this.app, this, file, rows, title).open();
   }
 
+  // Obsidian's own Export to PDF (note menu, command palette, hotkey) opens the check window first, when the setting is on
+  // and the active file is a note. The window's button runs the original export (bypass), so nothing loops. Put back on unload.
+  // Obsidian's own Export to PDF opens the check window first, when the setting is on. Every way in (the note menu,
+  // the command, a hotkey) ends in MarkdownView.printToPdf, so that one method is wrapped; the window's button calls the
+  // original (bypass), so nothing loops. Put back on unload.
+  hookPdfExport() {
+    const proto = MarkdownView.prototype;
+    if (!proto.printToPdf || proto.printToPdf.__wt) return;
+    const orig = proto.printToPdf, plugin = this;
+    const wrapped = function (...args) {
+      if (plugin.bypassExport || !plugin.data.checkOnExport || !this.file) return orig.apply(this, args);
+      plugin.exportCheck(this.file);
+    };
+    wrapped.__wt = true;
+    proto.printToPdf = wrapped;
+    this.origPrintToPdf = orig;
+    this.register(() => { proto.printToPdf = orig; });
+  }
+  // the original export of the note open in the active (or given) view, past the check window
+  pdfExport(file) {
+    const leaf = this.app.workspace.getLeavesOfType('markdown').find((l) => !file || l.view.file === file);
+    const view = file ? leaf && leaf.view : this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view) return;
+    this.bypassExport = true;
+    try { (this.origPrintToPdf || view.printToPdf).call(view); } finally { this.bypassExport = false; }
+  }
+
   // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
   async exportCheck(file) {
     const text = await this.app.vault.cachedRead(file);
@@ -2479,7 +2508,7 @@ module.exports = class WritingTracker extends Plugin {
     await leaf.openFile(tmp, { state: { mode: 'preview' } });
     this.app.workspace.setActiveLeaf(leaf, { focus: true });
     await new Promise((r) => setTimeout(r, 800));
-    this.app.commands.executeCommandById('workspace:export-pdf');
+    this.pdfExport(tmp);
     const t0 = Date.now();
     const done = async () => {
       // the export window, the save dialog and the print run are over (or ten minutes passed)

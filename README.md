@@ -128,7 +128,7 @@ track_claims: ["처음으로", "최초"]         # optional; strong words that n
 
 ## Before PDF export (2026-12-03)
 
-- Command `Check before PDF export` (and `wt.js export <note.md>`): one list of what to fix before Obsidian's Export to PDF, in three groups. Click a row to go to its line; the window's `PDF로 내보내기` button goes on to the export.
+- Obsidian's own **Export to PDF** (the note's ⋯ menu, the command, a hotkey) now opens a check window first: one list of what to fix, in three groups. Click a row to go to its line; the window's `PDF로 내보내기` button goes on to Obsidian's export. Turn this off under Settings → Writing Tracker → `PDF 내보내기 전에 점검`. The command `Check before PDF export` and `wt.js export <note.md>` give the same list.
   - 깨짐 (prints wrong): `@tab:`/`@fig:`/`@hyp:` references without a matching `{#…}` name, citation numbers with no reference entry (or no reference section), `- [n]` reference lines that become checkboxes, hand-numbered captions (`표 1.` prints twice with the theme's numbers), a table caption with no table under it.
   - 미완성 (unfinished): figure placeholders (`> [!figure]`), TODO / 작성 예정 / `\todo`, open slots (빈칸) of the note's record.
   - 확인 (check for a shared copy): wiki links (they do not open in a PDF), bare URLs in the references, references never cited, no `---` above the references, uncaptioned body tables (printed without a number), and, for a recorded note, claims without what their kind needs.
