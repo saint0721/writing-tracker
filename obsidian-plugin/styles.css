@@ -456,6 +456,8 @@
 .wt-review .wt-rv.is-weak { border-left-color: var(--text-error); }
 .wt-review .wt-rv.is-weak b { color: var(--text-error); }
 .wt-review .wt-rv.is-planned, .wt-review .wt-rv.is-slot { border-left-style: dashed; }
+.wt-review .wt-rv.is-support { border-left-color: var(--text-faint); }
+.wt-review .wt-rv.is-support b { color: var(--text-muted); font-weight: 500; }
 .wt-review .callout .wt-rv, .wt-review td .wt-rv { float: none; display: block; width: auto; margin: 0.2em 0 0; }
 
 /* the section maps of a review copy: in the right margin beside the section's heading, like the notes */

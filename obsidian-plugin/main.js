@@ -2471,6 +2471,8 @@ module.exports = class WritingTracker extends Plugin {
     const rows = claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext);
     const lines = text.split('\n'), at = new Map();
     const put = (line, ch, html) => { if (!at.has(line)) at.set(line, []); at.get(line).push({ ch, html }); };
+    // claims are numbered C1, C2 … in reading order, so an evidence note can name them in a few letters
+    const cid = new Map(); rows.filter((r) => r.q.kind === 'text').sort((a, b) => a.q.line - b.q.line || a.q.from - b.q.from).forEach((r, k) => cid.set(r.q.i, 'C' + (k + 1)));
     for (const r of rows) {
       const q = r.q; if (q.kind !== 'text') continue;
       const L = lines[q.line] || ''; if (/^\s*\|/.test(L)) continue;             // table rows have no room
@@ -2480,7 +2482,24 @@ module.exports = class WritingTracker extends Plugin {
       if (r.st.state === '갖춤') note = ev.length ? `근거: ${heads.slice(0, 2).join(', ') || '이 절'}${heads.length > 2 ? ` 외 ${heads.length - 2}` : ''}` : r.st.note;
       else note = r.st.note;
       const cls = r.st.state === '부족' ? 'wt-rv is-weak' : r.st.state === '예정' ? 'wt-rv is-planned' : 'wt-rv';
-      put(q.line, q.to, `<span class="${cls}"><b>${esc(r.st.state)}</b> · ${esc(note)}</span>`);
+      put(q.line, q.to, `<span class="${cls}"><b>${cid.get(q.i)} ${esc(r.st.state)}</b> · ${esc(note)}</span>`);
+    }
+    // evidence sentences: which claims they hold up (the claims whose proof chain reaches them), so a reader can go from
+    // the evidence back to the claim as well as from the claim to its evidence
+    const tagOf = (q) => (/^([\d.]*\d)/.exec(q.head || '') || [])[1] || (q.head || '').slice(0, 8);
+    const holds = new Map();
+    for (const r of rows) {
+      if (r.q.kind !== 'text') continue;
+      for (const n of r.st.evidence || []) {
+        const j = Number(String(n.key).slice(1)); if (!g.sents[j] || j === r.q.i) continue;
+        if (!holds.has(j)) holds.set(j, []);
+        if (!holds.get(j).includes(r.q)) holds.get(j).push(r.q);
+      }
+    }
+    for (const [j, cs] of holds) {
+      const q = g.sents[j]; if (q.kind !== 'text' || /^\s*\|/.test(lines[q.line] || '')) continue;
+      const ids = cs.map((c) => cid.get(c.i)).filter(Boolean);
+      put(q.line, q.to, `<span class="wt-rv is-support"><b>↑ 받침</b> ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` 외 ${ids.length - 4}` : ''}</span>`);
     }
     for (const z of (rec && rec.slots) || []) if (!z.fill && z.line && lines[z.line - 1] != null) put(z.line - 1, lines[z.line - 1].length, `<span class="wt-rv is-slot"><b>빈칸</b> · ${esc(z.desc)}</span>`);
     for (const [ln, xs] of at) {
