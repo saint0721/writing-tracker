@@ -2041,7 +2041,7 @@ class PdfView extends ItemView {
   }
   setZoom(z) {
     this.zoom = z;
-    for (const b of this.boxes) { b.box.style.width = this.base * z + 'px'; b.box.style.height = b.h * z + 'px'; b.layer.style.transform = `scale(${z})`; }
+    for (const b of this.boxes) { b.box.setCssStyles({ width: this.base * z + 'px', height: b.h * z + 'px' }); b.layer.setCssStyles({ transform: `scale(${z})` }); }
     if (this.zbar) this.zbar.setText(Math.round(z * 100) + '%');
     clearTimeout(this.zt); this.zt = setTimeout(() => this.paint(), 250);  // sharper canvases after the gesture
   }
@@ -2058,7 +2058,7 @@ class PdfView extends ItemView {
       const page = await this.doc.getPage(n), vp0 = page.getViewport({ scale: 1 }), scale = this.base / vp0.width, vp = page.getViewport({ scale });
       const box = el.createDiv({ cls: 'wt-pdf-box' }), c = box.createEl('canvas', { cls: 'wt-pdf-page' }), layer = box.createDiv({ cls: 'wt-pdf-layer' });
       const b = { n, page, box, c, layer, scale, h: vp.height, painted: 0 }; this.boxes.push(b);
-      box.style.width = this.base * this.zoom + 'px'; box.style.height = vp.height * this.zoom + 'px'; layer.style.transform = `scale(${this.zoom})`; layer.style.width = this.base + 'px'; layer.style.height = vp.height + 'px';
+      box.setCssStyles({ width: this.base * this.zoom + 'px', height: vp.height * this.zoom + 'px' }); layer.setCssStyles({ transform: `scale(${this.zoom})`, width: this.base + 'px', height: vp.height + 'px' });
       // text items with their boxes (base px) and their place in the letters-only text of the whole PDF
       const tc = await page.getTextContent();
       for (const it of tc.items) {
