@@ -1,0 +1,11 @@
+sentences 16, recorded links 9 (in this document 8, other notes 1, other files of the paper 0) (contrast 1, summarizes 1, evidence 4, example 1, reason 1), links on changed sentences 0, lost links 0
+  S1 L9 contrast → S0 L9 — 현장 사정이 원칙과 다름
+  S2 L11 summarizes → S1 L9 — 현장 사정에서 필요를 끌어냄
+  S0 L9 evidence → S2 L11 — 기본 절차라는 전제
+  S3 L13 example → S2 L11 — 어긋남의 예
+  S4 L13 evidence → S3 L13 — 공개 자료
+  S9 L24 evidence → S10 L26 — 표 1의 수치
+  S8 L22 evidence → S9 L24 — 보정 후 값
+  S13 L32 reason → S10 L26
+links with other notes 1
+  [가상 연구 제안서] evidence → S2 L11 L22 — 제안서의 핵심 기능 정의

@@ -27,7 +27,11 @@ The panel takes its accent, ink, fonts and table rules from the [Saint Red Paper
 
 ### Release
 
-Edit the root `manifest.json` (version) and add the version to `versions.json`, run `./build.sh`, commit, tag the commit with the bare version (no `v`), and attach `obsidian-plugin/main.js`, `manifest.json` and `obsidian-plugin/styles.css` to the GitHub release.
+Edit the root `manifest.json` (version) and add the version to `versions.json`, run `./build.sh`, run `npm test` (it also checks that `main.js` matches the build), commit, tag the commit with the bare version (no `v`), and attach `obsidian-plugin/main.js`, `manifest.json` and `obsidian-plugin/styles.css` to the GitHub release.
+
+### Tests
+
+`npm test` (`node tests/run.js`, plain Node) checks `core.js` directly and runs `wt.js` commands on a temporary copy of a small synthetic vault in `tests/fixtures/` (never the real vault), compares a few text outputs with `tests/expected/`, and checks that `./build.sh` reproduces the committed `main.js`. After an intended change in output, `UPDATE=1 node tests/run.js` rewrites `tests/expected/`; review the diff before committing. Known bugs are marked in `tests/run.js` and reported as such; one that starts passing fails the run until its mark is removed. GitHub Actions runs the tests on every push and pull request.
 
 ## Obsidian plugin (`obsidian-plugin/`)
 - Install or update: `./sync-to-vault.sh` (copies into the vault's `.obsidian/plugins/writing-tracker`), then reload the plugin.

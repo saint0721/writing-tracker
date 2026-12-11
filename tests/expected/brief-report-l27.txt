@@ -1,0 +1,12 @@
+sentence-record note · record after writing: sentence links (wt.js sents → links --set) + paragraph intents (wt.js paras → intent --set)
+
+writing at: L27 · 결과
+paragraphs before
+  P4 L24 [evidence] 표에서 읽은 감소 폭
+  P5 L26 [claim] 기준이 효과적이라는 주장
+paragraphs after
+  P6 L28 [claim] 모든 장비 적용 주장
+  P7 L30 또한 이 기준은 최초로 야외 장비에 적용되었음.
+
+unanswered promises 1
+  P6 L28 "적용 범위 검증"

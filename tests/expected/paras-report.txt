@@ -1,0 +1,45 @@
+P0 L9 [para] 배경
+  intent: [background] 보정이 왜 필요한지와 현장의 어려움을 밝힘
+  센서 보정은 측정 오차를 줄이는 기본 절차임. 그러나 현장 장비는 보정 주기가 일정하지 않음.
+
+P1 L11 [para] 배경
+  intent: [claim] 자동 판정 기준이 필요하다는 판단
+  raises: 기준의 효과 → P5 L26
+  따라서 보정 주기를 자동으로 판정하는 기준이 필요함.
+
+P2 L13 [para] 배경
+  intent: [evidence] 어긋남의 크기를 예로 듦
+  예를 들어 온도 센서는 한 달에 0.5도씩 어긋남. 이 값은 공개 측정 자료에서 확인됨 [1].
+
+P3 L17 [table] 결과
+  intent: [evidence] 보정 전후 오차 표
+  표: 보정 전후 평균 오차
+
+P4 L24 [para] 결과
+  intent: [evidence] 표에서 읽은 감소 폭
+  based on this paragraph: P5 L26 이는 제안한 기준이 효과적임을 보여 줌. — 감소 폭
+  표 1에서 보정 후 평균 오차가 0.9 줄었음.
+
+P5 L26 [para] 결과
+  intent: [claim] 기준이 효과적이라는 주장
+  basis: P4 L24 표 1에서 보정 후 평균 오차가 0.9 줄었음. — 감소 폭
+  answers: what P1 L11 raises, "기준의 효과"
+  이는 제안한 기준이 효과적임을 보여 줌.
+
+P6 L28 [para] 결과
+  intent: [claim] 모든 장비 적용 주장
+  raises: 적용 범위 검증 → not answered
+  제안한 기준은 모든 장비에 그대로 적용 가능함.
+
+P7 L30 [para] 결과
+  no intent record
+  또한 이 기준은 최초로 야외 장비에 적용되었음.
+
+P8 L32 [para] 결과
+  no intent record
+  오차가 줄어든 것은 보정 주기를 지켰기 때문임.
+
+P9 L42 [para] 참고문헌
+  no intent record
+  \[1\] 가상 저자, 가상 센서 연구, 2020. \[2\] 다른 가상 저자, 보정 기법 개관, 2021.
+

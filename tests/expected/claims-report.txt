@@ -1,0 +1,7 @@
+claims 3: backed 2, planned 0, unsupported 1, premise 0
+
+| place | claim | kind | state | support or what is missing | evidence (end) |
+| --- | --- | --- | --- | --- | --- |
+| 가상 보정 보고서.md L11 | 따라서 보정 주기를 자동으로 판정하는 기준이 필요함. | judgment | backed | sums up its basis | 가상 보정 보고서.md L9 센서 보정은 측정 오차를 줄이는 기본 절차임.<br>가상 보정 보고서.md L13 예를 들어 온도 센서는 한 달에 0.5도씩 어긋남.<br>가상 보정 보고서.md L13 이 값은 공개 측정 자료에서 확인됨 [1]. |
+| 가상 보정 보고서.md L26 | 이는 제안한 기준이 효과적임을 보여 줌. | fact | backed | evidence | 가상 보정 보고서.md L24 표 1에서 보정 후 평균 오차가 0.9 줄었음.<br>가상 보정 보고서.md L22 / 보정 후 / 0.3 / |
+| 가상 보정 보고서.md L28 | 제안한 기준은 모든 장비에 그대로 적용 가능함. | fact | unsupported | fact claim without evidence or a citation |  |

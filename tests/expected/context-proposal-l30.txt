@@ -1,0 +1,8 @@
+L30 [statement] N1은 Q1에 답하는 방법임 (Q1).
+  leans on 2
+    uses N1 → L22 N1(자동 판정: 측정값만으로 보정 시점을 정하는 기능)은 이 과제의 핵심 기능임.
+    addresses Q1 → L16 ### Q1. 보정 주기는 장비마다 달라야 하는가
+  leaning on this line 0
+
+P5 L30 [para] 방법
+  no intent record

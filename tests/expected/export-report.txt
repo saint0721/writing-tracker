@@ -1,0 +1,8 @@
+check before export: broken 1, unfinished 0, check 2
+
+## broken
+  L36 [citation] [3]: no entry 3 in the references
+
+## check
+  L28 [claim] unsupported (fact): 제안한 기준은 모든 장비에 그대로 적용 가능함. — fact claim without evidence or a citation
+  L43 [references] entry 2 is never cited in the text

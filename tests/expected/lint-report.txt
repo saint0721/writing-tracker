@@ -1,0 +1,11 @@
+links 8 · loop 0, direction 0, duplicate 0, no reason 1, doubtful evidence 1
+
+no reason 1
+  reason link without a reason
+    S13 L32 오차가 줄어든 것은 보정 주기를 지켰기 때문임.
+    S10 L26 이는 제안한 기준이 효과적임을 보여 줌.
+
+doubtful evidence 1
+  sentence recorded as evidence has no source, number, table or figure: maybe an elaboration or a reason
+    S0 L9 센서 보정은 측정 오차를 줄이는 기본 절차임.
+    S2 L11 따라서 보정 주기를 자동으로 판정하는 기준이 필요함.

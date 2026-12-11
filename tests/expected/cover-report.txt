@@ -1,0 +1,10 @@
+claims 3: backed 2, unsupported 1, reach evidence 2
+
+| section | claims | backed | planned | unsupported | premise | reach evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 배경 | 1 | 1 | 0 | 0 | 0 | 1 |
+| 결과 | 2 | 1 | 0 | 1 | 0 | 1 |
+
+opening claims (배경): 1/1 reach evidence
+  ● L11 [judgment·backed] 따라서 보정 주기를 자동으로 판정하는 기준이 필요함.
+  ● reaches evidence or an example  ○ backed otherwise (citation, reason …) but not by evidence in the document  ✗ unsupported

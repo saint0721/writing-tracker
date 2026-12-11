@@ -1,0 +1,9 @@
+[
+ {"para": 0, "role": "background", "intent": "보정이 왜 필요한지와 현장의 어려움을 밝힘"},
+ {"para": 1, "role": "claim", "claim": "judgment", "intent": "자동 판정 기준이 필요하다는 판단", "promises": [{"what": "기준의 효과", "payoff": {"para": 5}}]},
+ {"para": 2, "role": "evidence", "intent": "어긋남의 크기를 예로 듦"},
+ {"para": 3, "role": "evidence", "intent": "보정 전후 오차 표"},
+ {"para": 4, "role": "evidence", "intent": "표에서 읽은 감소 폭"},
+ {"para": 5, "role": "claim", "claim": "fact", "intent": "기준이 효과적이라는 주장", "basis": [{"para": 4, "why": "감소 폭"}]},
+ {"para": 6, "role": "claim", "claim": "fact", "intent": "모든 장비 적용 주장", "promises": [{"what": "적용 범위 검증"}]}
+]

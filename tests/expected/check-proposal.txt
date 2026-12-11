@@ -1,0 +1,11 @@
+items 4, checks 4
+  Q1: 4 lines, definition L16
+  N1: 4 lines, definition L22, used early
+  N2: 1 lines, definition L32, not paid off
+  N3: 0 lines, definition Lnull, not found
+  [term] L34 "자동 판정" instead of "자동 결정"
+  [number] L24 "참여 기관" has 2 values (3, 4); here 3
+  [number] L36 "참여 기관" has 2 values (3, 4); here 4
+  [definition] L28 "드리프트" first appears without an explanation
+
+intent records 0/11 paragraphs

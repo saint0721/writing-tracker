@@ -1,0 +1,11 @@
+[
+ {"from": 1, "to": 0, "type": "contrast", "why": "현장 사정이 원칙과 다름"},
+ {"from": 2, "to": 1, "type": "summarizes", "why": "현장 사정에서 필요를 끌어냄"},
+ {"from": 0, "to": 2, "type": "evidence", "why": "기본 절차라는 전제"},
+ {"from": 3, "to": 2, "type": "example", "why": "어긋남의 예"},
+ {"from": 4, "to": 3, "type": "evidence", "why": "공개 자료"},
+ {"from": 9, "to": 10, "type": "evidence", "why": "표 1의 수치"},
+ {"from": 8, "to": 9, "type": "evidence", "why": "보정 후 값"},
+ {"from": 13, "to": 10, "type": "reason"},
+ {"from": {"note": "notes/가상 연구 제안서.md", "line": 22}, "to": 2, "type": "evidence", "why": "제안서의 핵심 기능 정의"}
+]

@@ -1,0 +1,16 @@
+sentence-record note · scope: whole note
+sentences without links 2 (not needed, or the record is missing)
+  S11 L28 제안한 기준은 모든 장비에 그대로 적용 가능함.
+  S12 L30 또한 이 기준은 최초로 야외 장비에 적용되었음.
+paragraphs without an intent record 2
+  P7 L30 또한 이 기준은 최초로 야외 장비에 적용되었음.
+  P8 L32 오차가 줄어든 것은 보정 주기를 지켰기 때문임.
+unanswered promises 1
+  P6 L28 "적용 범위 검증"
+unsupported claims 1 (each kind needs: fact evidence or citation, judgment a reason or what it sums up, hypothesis a rejection condition, question an answer, goal the problem it answers)
+  S11 L28 [fact] 제안한 기준은 모든 장비에 그대로 적용 가능함. — fact claim without evidence or a citation
+record check 2 (details: wt.js lint)
+  [no reason] S13 L32 · S10 L26: reason link without a reason
+  [doubtful evidence] S0 L9 · S2 L11: sentence recorded as evidence has no source, number, table or figure: maybe an elaboration or a reason
+
+for the report: sentences without links 2, paragraphs without intent 2, unanswered promises 1, unsupported claims 1, record check 2

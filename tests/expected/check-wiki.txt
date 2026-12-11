@@ -1,0 +1,5 @@
+items 2, checks 0
+  notes/가상 보정 보고서.md: 1 lines, definition Lnull
+  notes/가상 연구 제안서.md: 1 lines, definition Lnull
+
+intent records 0/3 paragraphs
