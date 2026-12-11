@@ -1152,6 +1152,10 @@ function exportCheck(text, rec) {
   if (lines[0] === '---') { for (let k = 1; k < lines.length; k++) { if (lines[k] === '---') { for (let j = 0; j <= k; j++) skip.add(j); k0 = k + 1; break; } } }
   let fence = false;
   lines.forEach((l, k) => { if (/^\s*(```|~~~)/.test(l)) { fence = !fence; skip.add(k); } else if (fence) skip.add(k); });
+  // review-memo sections (and track_skip) are not part of the document: nothing in them is checked
+  const extra = fmSkip(lines);
+  let memo = 0;
+  lines.forEach((l, k) => { if (skip.has(k)) return; const h = /^(#{1,6})\s+(.*)$/.exec(l); if (h) memo = skipName(h[2], extra) ? h[1].length : (memo && h[1].length > memo ? memo : 0); if (memo) skip.add(k); });
   const body = (k) => !skip.has(k);
   const strip = (l) => l.replace(/`[^`]*`/g, '').replace(/%%[^%]*%%/g, '');
   // the reference list: lines after the last References-type heading
@@ -1160,7 +1164,7 @@ function exportCheck(text, rec) {
   const isRefLine = (k) => refHead >= 0 && k > refHead;
   // labels defined ({#tab:x}) and used (@tab:x)
   const defined = new Set();
-  lines.forEach((l, k) => { if (!body(k)) return; for (const m of l.matchAll(/\{#((?:tab|fig|hyp|box|def|rq):[^}\s]+)\}/g)) defined.add(m[1]); });
+  lines.forEach((l, k) => { if (!body(k)) return; for (const m of l.matchAll(/\{#((?:tab|fig|hyp|box|def|rq|eq):[^}\s]+)\}/g)) defined.add(m[1]); });
   // reference entries [n] under the reference heading, and citations [n] in the text
   const entries = new Map(), cited = new Map();
   lines.forEach((l, k) => {
@@ -1177,10 +1181,10 @@ function exportCheck(text, rec) {
     if (!body(k)) return;
     const t = strip(l);
     // broken
-    for (const m of t.matchAll(/(?<![\w@])@((?:tab|fig|hyp|box|def|rq):[^\s.,;:)\]}]+?)(?=[\s.,;:)\]}]|[가-힣]|$)/g)) {
+    for (const m of t.matchAll(/(?<![\w@])@((?:tab|fig|hyp|box|def|rq|eq):[^\s.,;:)\]}]+?)(?=[\s.,;:)\]}]|[가-힣]|$)/g)) {
       const id = m[1]; let ok = defined.has(id);
       if (!ok) for (const d of defined) if (id.startsWith(d)) { ok = true; break; }   // a Korean particle glued to the id
-      if (!ok) add(k, 'broken', 'reference', `@${id}: no table, figure or box has this name, so the PDF prints the raw text in red`);
+      if (!ok) add(k, 'broken', 'reference', `@${id}: no table, figure, box or equation has this name, so the PDF prints the raw text in red`);
     }
     if (isRefLine(k) && /^\s*[-*+]\s+\[\d+\]/.test(l)) add(k, 'broken', 'references', '`- [n]` turns into a checkbox: write `\\[n\\]`');
     if (/^\s*(표|Table|Tab\.|그림|Figure|Fig\.)\s*\d+\s*[.:：]/.test(t)) add(k, 'broken', 'caption', 'hand-written number: printed twice with the PDF numbering (write `표: title`)');

@@ -128,7 +128,7 @@ function incoming(file, paras) {
   const root = vaultRoot(file), me = path.relative(root, path.resolve(file)), dir = path.join(root, '.wt'), out = [];
   const walk = (d) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.json')) {
     let rec; try { rec = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e2) { continue; }
-    for (const l of rec.links || []) for (const [mine, other, out2] of [[l.b, l.a, false], [l.a, l.b, true]]) {
+    for (const l of rec.links || []) for (const [mine, other, out2] of [[l.b, l.a, true], [l.a, l.b, false]]) {
       if (!mine || mine.note !== me || !other || other.note) continue;
       const r = resolveAnchor(paras, mine.at); out.push({ from: rec.note, text: other.text, p: r ? r.p : null, type: l.type, why: l.why || '', fromIsA: out2 });
     } } } };
@@ -365,7 +365,7 @@ function brief(file, text, a, line) {
     const mine = new Set(S.sents.filter((q) => q.para === p.idx).map((q) => q.i)), lean = [];
     for (const e of S.R.edges) if (mine.has(e.b) && !mine.has(e.a)) lean.push(`  ${sLabel(S.sents[e.a])} ${relName(e.type)}: ${short(S.sents[e.a].text, 60)}`);
     for (const x of S.inc) if (mine.has(x.s)) lean.push(`  [${path.basename(x.file)}] S${x.j} ${relName(x.thereIsA ? x.type : REL_BACK[x.type])}: ${short(x.q && x.q.text, 60)}`);
-    for (const x of incoming(file, I.paras)) if (x.p && x.p.idx === p.idx) lean.push(`  [${noteName(x.from)}] ${x.fromIsA ? x.type : REL_BACK[x.type]}: ${short(x.text, 60)}`);
+    for (const x of incoming(file, I.paras)) if (x.p && x.p.idx === p.idx) lean.push(`  [${noteName(x.from)}] ${relName(x.fromIsA ? x.type : REL_BACK[x.type])}: ${short(x.text, 60)}`);
     if (lean.length) out.push(`\nleaning on this paragraph ${lean.length} (adjust them with any change)`, ...lean);
   } else {
     const inc = incoming(file, I.paras);
@@ -461,7 +461,9 @@ function lintMain(target, json, rules) {
   }
 }
 function main() {
-  const [cmd, file, ...rest] = process.argv.slice(2);
+  const [cmd, given, ...rest] = process.argv.slice(2);
+  // the real path: git reports real paths, so a note reached through a symlinked folder would not match its repository
+  let file = given; try { file = fs.realpathSync(given); } catch (e) { /* a missing file is reported by load() */ }
   const opt = (k, d) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : d; };
   const json = rest.includes('--json');
   if (!cmd || !file) { console.error('usage: wt.js context|impact|check <note.md> [--line N] [--since REF] [--json]'); process.exit(2); }
@@ -744,7 +746,7 @@ function main() {
     const res = { mode: a.mode, rows: a.rows.map((r) => ({ id: r.id, n: r.list.length, status: r.status, def: a.defs.has(r.id) ? a.defs.get(r.id) + 1 : null })), checks: a.checks.map((c) => ({ kind: c.kind, line: c.unit.line + 1, msg: c.msg })) };
     if (json) return console.log(JSON.stringify(res));
     console.log(`items ${res.rows.length}, checks ${res.checks.length}`);
-    for (const r of res.rows) console.log(`  ${r.id}: ${r.n} lines, definition L${r.def}${r.status ? ', ' + r.status : ''}`);
+    for (const r of res.rows) console.log(`  ${r.id}: ${r.n} lines, ${r.def ? 'definition L' + r.def : 'no definition found'}${r.status ? ', ' + r.status : ''}`);
     for (const c of res.checks) console.log(`  [${c.kind}] L${c.line} ${c.msg}`);
     const I = intents(file, text), recd = [...I.L.byPara.values()];
     console.log(`\nintent records ${recd.length}/${I.paras.length} paragraphs`);

@@ -225,6 +225,16 @@ check('exportCheck: checkbox reference, hand-numbered caption, unknown @tab:, un
   const k = core.exportCheck(t, null).map((x) => x.group + ':' + x.kind);
   for (const want of ['broken:reference', 'broken:references', 'broken:caption', 'check:references']) ok(k.includes(want), `${want} missing in ${k.join(', ')}`);
 });
+check('exportCheck: @eq: labels from SRP Citations (% {#eq:x} in a display equation) are known', () => {
+  const t = '## 본문\n\n$$\nE = mc^2 % {#eq:energy}\n$$\n\n@eq:energy와 @eq:none 참조함.\n';
+  const r = core.exportCheck(t, null).filter((x) => x.kind === 'reference').map((x) => x.msg);
+  eq(r.length, 1); has(r[0], '@eq:none');
+});
+check('exportCheck: nothing in a review-memo section is checked (as in the rest of the tracker)', () => {
+  const t = '## 본문\n\n주장임 [1].\n\n## 검토 메모\n\n이 문장은 [3]을 인용함. @tab:none\n\n---\n\n## 참고문헌\n\n\\[1\\] 가상 문헌.\n';
+  const k = core.exportCheck(t, null);
+  eq(k.filter((x) => x.group === 'broken').length, 0, k.map((x) => x.msg).join(' | '));
+});
 check('texParse: sentences, caption, comments and math skipped', () => {
   const t = '\\documentclass{article}\n\\begin{document}\n\\section{Intro}\nWe study drift. It grows slowly.\n% a comment line.\n\\begin{equation}\nx = 1.\n\\end{equation}\n\\begin{figure}\n\\caption{Error before and after.}\\label{fig:a}\n\\end{figure}\n\\end{document}\n';
   const P = core.texParse(t);
@@ -269,9 +279,9 @@ check('paras --json: 10 paragraphs, 7 with intents', () => { const j = wtJson(['
 check('context --json --line 30 (proposal)', () => { const j = wtJson(['context', PROPOSAL, '--line', '30']); eq(j.dependsOn.length, 2); eq(j.paragraph.start, 30); });
 check('claims --json: 3 claims, 1 unsupported', () => { const j = wtJson(['claims', REPORT]); eq(j.length, 3); eq(j.filter((r) => r.state === '부족').length, 1); });
 check('cover --json: totals', () => { const j = wtJson(['cover', REPORT]); eq(j.total.n, 3); eq(j.total.ok, 2); eq(j.total.weak, 1); eq(j.total.reach, 2); });
-check('export --json: [3] from the memo, uncited entry 2, unsupported claim', () => {
+check('export --json: uncited entry 2 and the unsupported claim; [3] in the memo is not checked (since 0.11.1)', () => {
   const j = wtJson(['export', REPORT]);
-  eq(j.map((x) => `${x.group}:${x.kind}:${x.line}`).join(' '), 'broken:citation:36 check:claim:28 check:references:43');
+  eq(j.map((x) => `${x.group}:${x.kind}:${x.line}`).join(' '), 'check:claim:28 check:references:43');
 });
 check('lint --json: one "no reason", one "doubtful evidence"', () => {
   const j = wtJson(['lint', REPORT]); eq(j[0].items.map((x) => x.rule).sort().join(','), 'nowhy,weakev');
@@ -291,15 +301,15 @@ check('English labels in text output (no stored Korean keys shown)', () => {
   for (const w of ['contrast', 'summarizes', 'evidence', 'example', 'reason', 'judgment', 'backed', 'unsupported', '[claim]', '[background]']) has(o, w);
   for (const k of ['대조 →', '정리 →', '[주장]', '[배경]', '갖춤', '부족']) ok(!o.includes(k), `stored key shown: ${k}`);
 });
-// The CLI's incoming() sets fromIsA the wrong way round (the plugin's incomingFor has it right): a link recorded in the
-// report as "proposal P2 is the evidence of report S2" prints in the proposal as if the report sentence were the evidence.
-knownBug('links on the proposal: incoming link direction', 'wt.js incoming() fromIsA is inverted', () => {
+// A link recorded in the report as "proposal P2 is the evidence of report S2" prints in the proposal with the arrow
+// toward P2 (the CLI's incoming() had the direction the wrong way round until 0.11.1; the plugin's was right).
+check('links on the proposal: incoming link direction (was inverted before 0.11.1)', () => {
   const o = wtOk(['links', PROPOSAL]);
   has(o, 'links from other notes to this note 1');
   has(o, '← evidence P2 L22');
 });
-// brief prints the stored key for links from other notes (no relName), so a Korean key shows in the English UI.
-knownBug('brief: links from other notes use English names', 'wt.js brief prints x.type / REL_BACK without relName', () => {
+// brief names links from other notes in English (it printed the stored Korean key until 0.11.1).
+check('brief: links from other notes use English names (Korean key before 0.11.1)', () => {
   const o = wtOk(['brief', PROPOSAL, '--line', '22']);
   has(o, 'leaning on this paragraph 1');
   ok(!/\] (근거|주장):/.test(o), 'Korean key shown');
@@ -350,7 +360,7 @@ check('impact / gaps / argdiff after an edit', () => {
   // the same note reached through a symlinked folder (as macOS /var → /private/var): git's top is the real path,
   // and wt.js takes path.relative(gitTop, givenPath), which then climbs out of the repository
   const link = path.join(TMP, 'vault5-link'); fs.symlinkSync(V5, link);
-  knownBug('impact through a symlinked path', 'wt.js uses path.resolve, not the real path, against git --show-toplevel', () => {
+  check('impact through a symlinked path (failed before 0.11.1)', () => {
     eq(wtJson(['impact', path.join(link, 'notes', '가상 보정 보고서.md')]).changed.length, 1);
   });
 });
