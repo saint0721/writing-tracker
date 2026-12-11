@@ -187,7 +187,7 @@
 .metadata-property[data-property-key^="track_"] { display: none; }
 
 /* square corners everywhere in the panel, including Obsidian defaults for select, button, input */
-.wt select, .wt button, .wt input, .wt .dropdown, .wt .clickable-icon { border-radius: 0 !important; }
+.workspace-leaf-content .wt :is(select, button, input, .dropdown, .clickable-icon) { border-radius: 0; }  /* more specific than Obsidian's own rules */
 
 /* Related paragraphs */
 .wt-rel { align-items: flex-start; }
@@ -291,7 +291,7 @@
 }
 
 /* paper (LaTeX) view: the source read-only, sentences clickable */
-.wt-paper { padding: 0 !important; display: flex; flex-direction: column; }
+.workspace-leaf-content .view-content.wt-paper { padding: 0; display: flex; flex-direction: column; }
 .wt-paper .wt-top { padding: 8px 12px 0; }
 .wt-paper .wt-mode { padding: 0 12px; }
 .wt-paper-cur { padding: 0 12px; max-height: 38%; overflow-y: auto; border-bottom: 1px solid var(--background-modifier-border); flex: none; }
@@ -302,7 +302,7 @@
 .wt-paper-tex { color: var(--text-faint); }
 .wt-paper-s { cursor: pointer; }
 .wt-paper-s:hover { background: var(--background-modifier-hover); }
-.wt-pdf { background: var(--background-secondary); padding: 0 16px 16px !important; overflow: auto; }
+.workspace-leaf-content .view-content.wt-pdf { background: var(--background-secondary); padding: 0 16px 16px; overflow: auto; }
 /* the PDF view sits outside .wt, so it needs the accent too (its marks were drawn transparent without it) */
 .wt-pdf { --wt-accent: var(--srp-accent-strong, var(--interactive-accent)); }
 .wt-pdf-bar { position: sticky; top: 0; left: 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 8px 0; background: var(--background-secondary); }

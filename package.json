@@ -4,6 +4,7 @@
   "description": "Keeps long documents consistent while writing: sentence links, claims and their support, and what to re-check after a change. Obsidian plugin and CLI.",
   "main": "index.js",
   "scripts": {
+    "build": "./build.sh",
     "test": "node tests/run.js"
   },
   "repository": {

@@ -1,0 +1,47 @@
+# Push an annotated tag equal to manifest.json's version (for example `git tag -a 0.11.3 -m "notes"`): this checks
+# the version, runs the tests, rebuilds main.js and checks it matches the committed one, attests where the release
+# assets came from, and publishes the GitHub release with the tag message as its notes.
+name: Release
+
+on:
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Check the tag matches manifest.json
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          [ "$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != manifest $v"; exit 1; }
+
+      - name: Tests
+        run: npm ci && npm test
+
+      - name: Build matches the committed main.js
+        run: npm run build && git diff --exit-code obsidian-plugin/main.js obsidian-plugin/manifest.json
+
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            obsidian-plugin/main.js
+            manifest.json
+            obsidian-plugin/styles.css
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" obsidian-plugin/main.js manifest.json obsidian-plugin/styles.css --title "$GITHUB_REF_NAME" --notes-from-tag

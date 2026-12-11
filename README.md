@@ -27,7 +27,7 @@ The panel takes its accent, ink, fonts and table rules from the [Saint Red Paper
 
 ### Release
 
-Edit the root `manifest.json` (version) and add the version to `versions.json`, run `./build.sh`, run `npm test` (it also checks that `main.js` matches the build), commit, tag the commit with the bare version (no `v`), and attach `obsidian-plugin/main.js`, `manifest.json` and `obsidian-plugin/styles.css` to the GitHub release.
+Edit the root `manifest.json` (version) and add the version to `versions.json`, run `npm run build` and `npm test`, commit, and push an annotated tag with the bare version (no `v`), for example `git tag -a 0.11.3 -m "notes"`. The release workflow checks the version, runs the tests, rebuilds `main.js` and checks it matches, attests the assets, and publishes the release with `obsidian-plugin/main.js`, `manifest.json` and `obsidian-plugin/styles.css`.
 
 ### Tests
 
