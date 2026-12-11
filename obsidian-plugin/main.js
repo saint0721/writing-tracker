@@ -68,7 +68,7 @@ function analyze(text, fm, resolveLink) {
   const skipExtra = Array.isArray(fm.track_skip) ? fm.track_skip.map(String) : [];
   const lines = text.split('\n');
   const sections = [];
-  let cur = { name: '머리', skip: false }; sections.push(cur);
+  let cur = { name: '(top)', skip: false }; sections.push(cur);
   let inFront = lines[0] === '---', inFence = false, subSkip = 0;
   const units = [];
   lines.forEach((line, i) => {
@@ -112,9 +112,9 @@ function analyze(text, fm, resolveLink) {
     const list = hits.get(id) || [];
     const per = live.map((s) => list.filter((u) => u.section === s.index).length);
     let status = '';
-    if (!list.length) status = '안 나옴';
-    else if (mode === 'track' && per.filter((n) => n > 0).length === 1 && live.length > 1) status = '미회수';
-    else if (mode === 'track' && defs.has(id) && list.some((u) => u.line < defs.get(id) && !introducedOnly(u, targets.find((t) => t.id === id)))) status = '앞당겨 씀';
+    if (!list.length) status = 'not found';
+    else if (mode === 'track' && per.filter((n) => n > 0).length === 1 && live.length > 1) status = 'not paid off';
+    else if (mode === 'track' && defs.has(id) && list.some((u) => u.line < defs.get(id) && !introducedOnly(u, targets.find((t) => t.id === id)))) status = 'used early';
     return { id, list, per, status };
   });
 
@@ -125,14 +125,14 @@ function analyze(text, fm, resolveLink) {
     // term consistency
     for (const t of targets) for (const b of t.banned) {
       const re = tokenRe(b);
-      for (const u of units) if (re.test(u.text)) push('용어', u, `"${b}" 대신 "${t.names[1] || t.id}"`);
+      for (const u of units) if (re.test(u.text)) push('term', u, `"${t.names[1] || t.id}" instead of "${b}"`);
     }
     // number consistency: track_numbers: ["참여자", "구축비용"]
     for (const key of (Array.isArray(fm.track_numbers) ? fm.track_numbers.map(String) : [])) {
       const re = new RegExp(esc(key) + '[^\\d\\n|\\[]{0,15}?(?<!\\[)([\\d][\\d,.]*)\\s*' + UNIT + '?', 'g');
       const seen = new Map();
       for (const u of units) { re.lastIndex = 0; let m; while ((m = re.exec(u.text))) { const v = m[1] + (m[2] || ''); if (!seen.has(v)) seen.set(v, []); seen.get(v).push(u); } }
-      if (seen.size > 1) for (const [v, us] of seen) for (const u of us) push('숫자', u, `"${key}" 값이 ${seen.size}가지(${[...seen.keys()].join(', ')}) 중 ${v}`);
+      if (seen.size > 1) for (const [v, us] of seen) for (const u of us) push('number', u, `"${key}" has ${seen.size} values (${[...seen.keys()].join(', ')}); here ${v}`);
     }
     // required links: track_require: {"N": ["차년도", "판정"]}
     const req = fm.track_require && typeof fm.track_require === 'object' ? fm.track_require : {};
@@ -140,7 +140,7 @@ function analyze(text, fm, resolveLink) {
       if (!String(r.id).startsWith(prefix)) continue;
       for (const w of (Array.isArray(words) ? words : [words]).map(String)) {
         const alts = w.split(' / ').map((x) => x.trim());
-        if (!r.list.some((u) => alts.some((x) => u.text.includes(x)))) push('필수 칸', r.list[0] || { line: 0, text: r.id, section: 0 }, `${r.id}와 함께 나오는 "${w}"가 없음`);
+        if (!r.list.some((u) => alts.some((x) => u.text.includes(x)))) push('required', r.list[0] || { line: 0, text: r.id, section: 0 }, `no "${w}" together with ${r.id}`);
       }
     }
     // undefined first mention: track_define: ["VLA", "세계모델"]
@@ -151,14 +151,14 @@ function analyze(text, fm, resolveLink) {
       const at = first.text.search(re);
       const after = first.text.slice(at + term.length, at + term.length + 6);
       const before = first.text.slice(Math.max(0, at - 1), at);
-      if (!/^[^.。]{0,4}[(（:：]/.test(after) && !/[(（]/.test(before) && !/(이란|란 |라는 |의 뜻|을 뜻함|를 뜻함)/.test(first.text)) push('정의', first, `"${term}"가 설명 없이 처음 나옴`);
+      if (!/^[^.。]{0,4}[(（:：]/.test(after) && !/[(（]/.test(before) && !/(이란|란 |라는 |의 뜻|을 뜻함|를 뜻함)/.test(first.text)) push('definition', first, `"${term}" first appears without an explanation`);
     }
   }
   const claimWords = Array.isArray(fm.track_claims) ? fm.track_claims.map(String) : DEFAULT_CLAIMS;
   for (const u of units) {
     if (/^\s*\|?\s*-{3}/.test(u.text)) continue;
     const w = claimWords.find((c) => u.text.includes(c));
-    if (w && !EVIDENCE.test(u.text) && !u.text.includes('확인한 범위')) push('근거', u, `강한 말 "${w}"에 근거 표시가 없음`);
+    if (w && !EVIDENCE.test(u.text) && !u.text.includes('확인한 범위')) push('evidence', u, `strong word "${w}" without a citation`);
   }
   // review findings: %%!A23%%
   const findings = [];
@@ -191,11 +191,11 @@ function analyze(text, fm, resolveLink) {
   for (const term of (Array.isArray(fm.track_define) ? fm.track_define.map(String) : [])) {
     const re = tokenRe(term);
     const first = units.find((u) => u.section !== 0 && !/^\s*-?\s*(핵심어|keywords)\s*[:：]/i.test(u.text) && re.test(u.text));
-    if (first) glossary.push({ term, unit: first, defined: !checks.some((c) => c.kind === '정의' && c.unit === first && c.msg.includes(term)) });
+    if (first) glossary.push({ term, unit: first, defined: !checks.some((c) => c.kind === 'definition' && c.unit === first && c.msg.includes(term)) });
   }
   const a = { mode, sections: live, rows, defs, units, checks, findings, claims, budget, glossary };
   a.rel = relations(a, lines, targets || []);
-  for (const m of a.rel.missingRefs) push('인용', m.unit, `[${m.n}]에 해당하는 참고문헌 항목이 없음`);
+  for (const m of a.rel.missingRefs) push('citation', m.unit, `no reference entry for [${m.n}]`);
   return a;
 }
 
@@ -530,22 +530,22 @@ function sentenceRelations(sents, sims) {
     let done = false;
     for (const [type, re] of MARKERS) if (re.test(t)) {
       const b = prevIn(s) != null ? prevIn(s) : prevNear(s);
-      if (b != null) { add(s.i, b, type === '이유' ? '이유' : type, '접속어'); done = true; }
+      if (b != null) { add(s.i, b, type === '이유' ? '이유' : type, 'connective'); done = true; }
       break;
     }
-    // "…기 때문임/때문이다" gives the reason for the previous sentence
-    if (!done && /때문(이다|임|에)\.?$/.test(t) && prevIn(s) != null) add(s.i, prevIn(s), '이유', '때문');
+    // a sentence ending in "…기 때문임/때문이다" (because …) gives the reason for the previous sentence
+    if (!done && /때문(이다|임|에)\.?$/.test(t) && prevIn(s) != null) add(s.i, prevIn(s), '이유', 'because');
     // figure/table references: the figure or table is the evidence for this sentence
     const refs = [...t.matchAll(/(그림|표|Fig\.?|Table|Tab\.?)\s*(\d+)/gi)];
-    for (const r of refs) { const list = /^(그림|Fig)/i.test(r[1]) ? figs : tabs; const c = list[Number(r[2]) - 1]; if (c != null) add(c, s.i, '근거', '그림·표 참조'); }
+    for (const r of refs) { const list = /^(그림|Fig)/i.test(r[1]) ? figs : tabs; const c = list[Number(r[2]) - 1]; if (c != null) add(c, s.i, '근거', 'figure or table reference'); }
     // a citation or measured numbers back the claim just before it in the same paragraph
-    if (!done && CITE.test(t) && prevIn(s) != null && !CITE.test(sents[prevIn(s)].text)) add(s.i, prevIn(s), '근거', '인용');
+    if (!done && CITE.test(t) && prevIn(s) != null && !CITE.test(sents[prevIn(s)].text)) add(s.i, prevIn(s), '근거', 'citation');
     // structure of the text: the second sentence of a paragraph spells out the first; an item nested under
     // another spells it out; a later item of a group (same heading or □ line) spells out the group's lead
     // item when it means the same thing (reference entries are left alone)
     if (!done && s.kind === 'text' && !/^\\?\[\d+\\?\]/.test(s.text)) {
       const first = sents.findIndex((q) => q.para === s.para);
-      if (first !== s.i) { if (first === s.i - 1) add(s.i, first, '풀어씀', '같은 문단'); }
+      if (first !== s.i) { if (first === s.i - 1) add(s.i, first, '풀어씀', 'same paragraph'); }
       else {
         let parent = null;
         for (let k = s.i - 1; k >= 0 && sents[k].head === s.head; k--) {
@@ -553,30 +553,30 @@ function sentenceRelations(sents, sims) {
           if (q.from < s.from) { parent = k; break; }
           if (q.from === s.from) break;
         }
-        if (parent != null) add(s.i, parent, '풀어씀', '하위 항목');
+        if (parent != null) add(s.i, parent, '풀어씀', 'sub-item');
         else {
           const group = sents.filter((q) => q.head === s.head && q.kind === 'text' && q.from === s.from && sents.findIndex((z) => z.para === q.para) === q.i);
           const lead = group[0];
           if (lead && lead !== s && s.head) {
             const nb = sims ? (sims(s.i) || []).find((x) => x.j === lead.i) : null;
-            if (nb && nb.good) add(s.i, lead.i, '풀어씀', '묶음의 첫 항목');
+            if (nb && nb.good) add(s.i, lead.i, '풀어씀', 'lead item of the group');
           }
         }
       }
     }
     // table rows spell out their caption (the header row is not a sentence of the table's content)
     if (s.kind === 'row' && sents[s.i - 1] && sents[s.i - 1].kind === 'caption') continue;
-    if (s.kind === 'row') { let k = s.i - 1; while (k >= 0 && sents[k].para === s.para && sents[k].kind === 'row') k--; if (k >= 0 && sents[k].para === s.para) add(s.i, k, '풀어씀', '표'); }
+    if (s.kind === 'row') { let k = s.i - 1; while (k >= 0 && sents[k].para === s.para && sents[k].kind === 'row') k--; if (k >= 0 && sents[k].para === s.para) add(s.i, k, '풀어씀', 'table'); }
   }
-  // meaning: a sentence far from an earlier one that says the same thing picks it up again (회수);
-  // "앞서/상기" points back the same way even when the match is weaker
+  // meaning: a sentence far from an earlier one that says the same thing picks it up again (회수, answers);
+  // "앞서/상기" (as said above) points back the same way even when the match is weaker
   if (sims) for (const s of sents) {
     if (s.kind === 'row' || s.kind === 'caption') continue;
     const near = (sims(s.i) || []).filter((x) => x.j < s.i && sents[x.j].para !== s.para && !has.has(s.i + ':' + x.j) && !has.has(x.j + ':' + s.i));
     const best = near[0];
     if (!best) continue;
     const far = sents[best.j].head !== s.head;
-    if ((far && best.strong) || (BACKREF.test(s.text) && best.good)) add(s.i, best.j, '회수', '뜻');
+    if ((far && best.strong) || (BACKREF.test(s.text) && best.good)) add(s.i, best.j, '회수', 'meaning');
   }
   return edges;
 }
@@ -599,7 +599,7 @@ function resolveSent(sents, at) {
 // resolve on their own (same text, or similar text) are fixed points; an anchor still unresolved is looked for only
 // between the new places of the fixed points around its old line, in reading order, taking the most similar sentence
 // of the same kind (table row or text) when it shares at least a fifth of its letter pairs. Such a match is marked
-// changed (the panel shows 쓴 뒤 문장이 바뀜), so its link is read again rather than trusted.
+// changed (the panel shows "changed since written"), so its link is read again rather than trusted.
 function resolveAnchors(sents, anchors) {
   const out = new Map(), key = (x) => x.h + '@' + x.line;
   const list = [...new Map(anchors.filter((x) => x && x.h).map((x) => [key(x), x])).values()].sort((a, b) => a.line - b.line);
@@ -631,14 +631,14 @@ function resolveAnchors(sents, anchors) {
 // A side may also be a sentence of another file of the same paper ({ file: <path from the repo top>, at }):
 // those go to `xf` ({ s, out, file, j, q, ... }); otherSents maps such a file to its sentences.
 //
-// 빈칸 (slots): a sentence or result that does not exist yet. rec.slots = [{ id, desc, state, source, line, fill }]
-// (state: 있음 · 실행 중 · 미착수 · 결정 대기; fill: the anchor of the sentence that later filled it). A link side
+// Slots: a sentence or result that does not exist yet. rec.slots = [{ id, desc, state, source, line, fill }]
+// (state, stored in Korean: 있음 done · 실행 중 running · 미착수 not started · 결정 대기 awaiting decision; fill: the anchor of the sentence that later filled it). A link side
 // { slot: id } (or { file, slot } for a slot of another file of the paper) points at one; once filled it reads as
 // that sentence, until then the link is 'planned'. slotsOf(file) gives another file's slots.
 function recordedRelations(sents, rec, others, otherSents, slotsOf) {
   const edges = [], ext = [], xf = [], lost = [], planned = [], has = new Set();
   if (!rec || !Array.isArray(rec.links)) return { edges, ext, xf, lost, planned, any: false };
-  // a sentence that still stands in a skipped section (검토 메모) is not lost: its links are just not tracked
+  // a sentence that still stands in a skipped section (a review memo) is not lost: its links are just not tracked
   const skippedSide = (x) => x && !x.note && !x.file && x.text && (sents.skipped || []).some((t) => t.text.includes(x.text.slice(0, 60)));
   const lostOrSkipped = (l) => { if (!skippedSide(l.a) && !skippedSide(l.b)) lost.push(l); };
   const slotOf = (side) => ((side.file ? (slotsOf && slotsOf(side.file)) : rec.slots) || []).find((x) => x.id === side.slot) || null;
@@ -675,16 +675,16 @@ function recordedRelations(sents, rec, others, otherSents, slotsOf) {
     const A = resolveHere(l.a), B = resolveHere(l.b);
     if (!A || !B || A.s.i === B.s.i) { lostOrSkipped(l); continue; }
     const k = A.s.i + ':' + B.s.i; if (has.has(k)) continue; has.add(k);
-    edges.push({ a: A.s.i, b: B.s.i, type: l.type, how: '기록', why: l.why || '', changed: A.changed || B.changed });
+    edges.push({ a: A.s.i, b: B.s.i, type: l.type, how: 'recorded', why: l.why || '', changed: A.changed || B.changed });
   }
   return { edges, ext, xf, lost, planned, any: rec.links.length > 0 };
 }
 // Citation checks (2026-12-01): a record's `cites` holds, per cited sentence and reference number, what a check of the
-// source found — SUPPORTED, PARTIAL, NOT SUPPORTED, UNVERIFIED or 판단 — with a one-line note, the level read and the
+// source found — SUPPORTED, PARTIAL, NOT SUPPORTED, UNVERIFIED or 판단 (judgment, stored in Korean) — with a one-line note, the level read and the
 // date. They follow the sentence like links do (the link anchors are fixed points); a check whose sentence was
-// reworded since reads as 다시 확인. Returns [{ s, n, verdict, note, level, checked, changed }].
+// reworded since reads as recheck. Returns [{ s, n, verdict, note, level, checked, changed }].
 const CITE_WEAK = new Set(['PARTIAL', 'NOT SUPPORTED', 'UNVERIFIED']);
-const CITE_NAME = { SUPPORTED: '확인됨', PARTIAL: '부분', 'NOT SUPPORTED': '안 받쳐짐', UNVERIFIED: '미확인', '판단': '판단' };
+const CITE_NAME = { SUPPORTED: 'supported', PARTIAL: 'partial', 'NOT SUPPORTED': 'not supported', UNVERIFIED: 'unverified', '판단': 'judgment' };
 function citeChecks(sents, rec) {
   if (!rec || !Array.isArray(rec.cites) || !rec.cites.length) return [];
   const local = (x) => x && !x.note && !x.file && x.slot == null && x.h;
@@ -706,14 +706,14 @@ function citeChecks(sents, rec) {
   }
   return out;
 }
-// what a check means for the reader now: 다시 확인 (sentence changed), the weak verdicts, or nothing to do
-const citeState = (c) => (c.changed ? '다시 확인' : CITE_WEAK.has(c.verdict) ? CITE_NAME[c.verdict] : null);
+// what a check means for the reader now: recheck (sentence changed), the weak verdicts, or nothing to do
+const citeState = (c) => (c.changed ? 'recheck' : CITE_WEAK.has(c.verdict) ? CITE_NAME[c.verdict] : null);
 const xfFiles = (rec) => [...new Set(((rec && rec.links) || []).flatMap((l) => [l.a, l.b]).filter((x) => x && x.file).map((x) => x.file))];
 const extNotes = (rec) => [...new Set(((rec && rec.links) || []).flatMap((l) => [l.a, l.b]).filter((x) => x && x.note).map((x) => x.note))];
 
 // What an agent records for a note, by kind (vault AGENTS.md "Recording while writing"). Many notes have no
 // `type`, so the kind comes from type, document_role, tags, folder and file name together.
-const KIND_NAME = { sent: '문장 기록', para: '문단 기록', source: '출처 기록', raw: '원자료(기록 안 함)', none: '기록 안 함' };
+const KIND_NAME = { sent: 'sentence-record', para: 'paragraph-record', source: 'source-record', raw: 'raw material (not recorded)', none: 'not recorded' };
 function noteKind(path, fm) {
   fm = fm || {};
   const type = String(fm.type || '').toLowerCase(), role = String(fm.document_role || ''), name = path.split('/').pop();
@@ -722,7 +722,7 @@ function noteKind(path, fm) {
   if (/(^|\/)Wiki\//.test(path) || type === 'wiki' || /위키/.test(role)) return 'source';
   // original records (field notes, live memos, meeting and FGI notes, research journals) are the source themselves:
   // there is no note each line came from, so nothing is recorded for them (2026-11-27)
-  // a declared document type (or a track property) wins over name keywords: a proposal about "현장" is not a field note (2026-12-01)
+  // a declared document type (or a track property) wins over name keywords: a proposal about "현장" (the field) is not a field note (2026-12-01)
   if (fm.track || ['manuscript', 'proposal', 'report', 'plan', 'design', 'sdd'].includes(type)) return 'sent';
   if (/research-journal/.test(tags) || /메모|memo|현장 ?(메모|기록|노트)|답사|녹취|전사|회의록|fgi|journal/i.test(role + ' ' + name)) return 'raw';
   if (['log', 'run', 'session'].includes(type) || /일지|로그|log/i.test(role) || /research-journal/.test(tags) || /일지|로그|_Log\.md$/.test(name)) return 'source';
@@ -871,21 +871,21 @@ function texInputs(text) {
   }
   return out;
 }
-// relation names in English (papers): the Korean names stay the stored keys
-// Names shown for relations (2026-11-27): the stored keys (REL, REL_BACK) stay; what is shown reads as writing
-// and paper terms. Korean for notes, English for papers.
+// Names shown for relations (2026-11-27): the stored keys (REL, REL_BACK) stay Korean; what is shown is English,
+// for notes and papers alike (2026-12-11). REL_KO holds the Korean names shown before, still accepted as input.
 const REL_KO = { 풀어씀: '부연', 요지: '요지', 이유: '이유', 결론: '결론', 근거: '근거', 주장: '주장', 예시: '예시', 설명: '일반 진술', 대조: '대조', 이어서: '다음', '앞 내용': '앞', 회수: '응답', 예고: '제기', 정리: '요약', 바탕: '세부' };
 const REL_EN = { 풀어씀: 'elaborates', 요지: 'main point', 이유: 'reason', 결론: 'conclusion', 근거: 'evidence', 주장: 'claim', 예시: 'example', 설명: 'general claim', 대조: 'contrast', 이어서: 'next', '앞 내용': 'previous', 회수: 'answers', 예고: 'raises', 정리: 'summarizes', 바탕: 'detail' };
-const relLabel = (t) => REL_KO[t] || t;
-// names accepted when writing links: stored keys, shown names (Korean and English), and the earlier English names
+const relLabel = (t) => REL_EN[t] || t;
+// names accepted when writing links: stored keys, shown names (English, and the earlier Korean ones), and the earlier English names
 const REL_FROM_EN = Object.assign(
   Object.fromEntries(Object.entries(REL_EN).filter(([k]) => REL.includes(k)).map(([k, v]) => [v, k])),
   Object.fromEntries(Object.entries(REL_KO).filter(([k]) => REL.includes(k)).map(([k, v]) => [v, k])),
   { continues: '이어서', 'pays off': '회수', 'sums up': '정리', 풀어씀: '풀어씀', 이어서: '이어서', 회수: '회수', 정리: '정리' });
 
 // ---------- proof: what supports a claim, followed to the end ----------
-// A sentence is supported by the sentences that are its 근거, 회수, 풀어씀, 이유 or 예시; a sentence that sums up
-// (정리) others is supported by what it sums up. A claim is a text sentence in a paragraph whose role is 주장 or 정리;
+// A sentence is supported by the sentences that are its evidence, answers, elaborations, reasons or examples; a
+// sentence that summarizes others is supported by what it sums up. A claim is a text sentence in a paragraph whose
+// role is claim or summary;
 // a claim with no support is unproven.
 const SUPPORT = new Set(['근거', '회수', '풀어씀', '이유', '예시']);
 const CLAIM_ROLES = new Set(['주장', '정리']);
@@ -898,7 +898,7 @@ function supportersIn(edges, i) {
   }
   return out;
 }
-// planned supporters of sentence i (open slots that will be its 근거·응답·부연…): keyed 'slot:<file>#<id>'
+// planned supporters of sentence i (open slots that will be its evidence, answer, elaboration …): keyed 'slot:<file>#<id>'
 function plannedSupporters(planned, i, fileKey) {
   return planned.filter((x) => x.s === i && !x.out && SUPPORT.has(x.type)).map((x) => ({ key: 'slot:' + (x.file || fileKey) + '#' + x.slot, type: x.type, why: x.why || (x.info && x.info.desc) || '', planned: true, info: x.info }));
 }
@@ -915,17 +915,18 @@ function proofTree(root, next, maxDepth = 4, maxNodes = 40) {
   }
   return out;
 }
-// a claim's state from its proof tree: proven (reaches 근거 or 예시), spelled out only (부연·응답·이유 but no
+// a claim's state from its proof tree: proven (reaches evidence or an example), spelled out only (elaborations,
+// answers, reasons but no
 // evidence), or unsupported; and the evidence sentences at its end
 const EVIDENCE_TYPES = new Set(['근거', '예시']);
-// a claim that cites a source ([n], \cite) is backed from outside the document: 인용 근거
+// a claim that cites a source ([n], \cite) is backed from outside the document: cited
 // also an inline identifier (arXiv:…, doi:…, a URL), as notes in this vault cite (2026-12-03)
 const CITES = /\[\d+(?:\s*[,–-]\s*\d+)*\]|\[cite\]|arXiv:\s*\d{4}\.\d{4,5}|doi:\s*10\.\d|https?:\/\/\S/i;
 function claimStatus(tree, text) {
   const ev = tree.filter((n) => EVIDENCE_TYPES.has(n.type) && !n.planned), pl = tree.filter((n) => n.planned && EVIDENCE_TYPES.has(n.type));
   return { state: ev.length ? '증명됨' : text && CITES.test(text) ? '인용 근거' : pl.length ? '근거 예정' : tree.length ? '근거 없이 풀어씀' : '근거 없음', evidence: ev, planned: tree.filter((n) => n.planned) };
 }
-// all claims of a document (by paragraph role 주장·정리)
+// all claims of a document (by paragraph role claim or summary)
 function claimsOf(sents, paras, rec) {
   const L = linkIntents(paras, rec, null);
   return sents.filter((q) => q.kind === 'text' && L.byPara.has(q.para) && CLAIM_ROLES.has(L.byPara.get(q.para).role));
@@ -942,10 +943,26 @@ function unprovedClaims(sents, paras, rec, hasSupport) {
 }
 
 // ---------- claims by kind (2026-12-01) ----------
-// Not every claim needs evidence: what a claim must stand on depends on its kind (Toulmin). 사실 needs 근거·예시 or a
-// citation; 판단 needs a reason or the paragraphs it sums up; 가설 needs its rejection condition; 질문 needs a sentence
-// that answers it; 목표 needs the problem it answers; 전제·정의 needs nothing but to be named as one.
+// Not every claim needs evidence: what a claim must stand on depends on its kind (Toulmin). A fact needs evidence,
+// an example or a citation; a judgment needs a reason or the paragraphs it sums up; a hypothesis needs its rejection
+// condition; a question needs a sentence that answers it; a goal needs the problem it answers; a premise or
+// definition needs nothing but to be named as one. The kinds are stored in Korean (CLAIM_KINDS); LABEL names them.
 const CLAIM_KINDS = ['사실', '판단', '가설', '질문', '목표', '전제'];
+// English names shown for values that stay Korean: paragraph roles, claim kinds and slot states are stored in the
+// records (2026-12-11: only what is shown changes); claim and proof states are compared across the code.
+const LABEL = {
+  배경: 'background', 문제: 'problem', 주장: 'claim', 근거: 'evidence', 정의: 'definition', 방법: 'method', 계획: 'plan', 전환: 'transition', 정리: 'summary',
+  사실: 'fact', 판단: 'judgment', 가설: 'hypothesis', 질문: 'question', 목표: 'goal', 전제: 'premise',
+  갖춤: 'backed', 예정: 'planned', 부족: 'unsupported',
+  증명됨: 'proven', '인용 근거': 'cited', '근거 예정': 'evidence planned', '근거 없이 풀어씀': 'elaborated only', '근거 없음': 'no evidence',
+  있음: 'done', '실행 중': 'running', 미착수: 'not started', '결정 대기': 'awaiting decision', 채움: 'filled',
+  // PDF review comment types (rec.reviews[].type, stored in Korean)
+  메모: 'note', 글상자: 'text box', 강조: 'highlight', 밑줄: 'underline', 취소선: 'strike-out', 물결: 'squiggly',
+};
+const enLabel = (s) => (s && LABEL[s]) || s;
+// input: a stored value or its English name -> the stored value (role, claim kind, slot state)
+const fromLabel = (s, keys) => (s == null ? s : keys.find((k) => k === s || LABEL[k] === String(s).trim().toLowerCase()) || s);
+const SLOT_STATES = ['있음', '실행 중', '미착수', '결정 대기'];
 // the callout a paragraph sits in: { kind, start } of the `> [!kind]` it continues, or null
 function calloutOf(paras, pi) {
   for (let k = pi; k >= 0; k--) {
@@ -957,7 +974,7 @@ function calloutOf(paras, pi) {
   }
   return null;
 }
-// a paragraph's claim kind: the intent record's `claim` wins; then the box it sits in; then its role (정리 → 판단)
+// a paragraph's claim kind: the intent record's `claim` wins; then the box it sits in; then its role (summary → judgment)
 function claimKindOf(paras, x, pi) {
   const k = x && x.entry && x.entry.claim;
   if (k && CLAIM_KINDS.includes(k)) return k;
@@ -973,7 +990,7 @@ function claimKindOf(paras, x, pi) {
 // every claim of a document with its kind and whether it has what that kind needs.
 // edges: the document's sentence links ({a, b, type}: a is <type> of b); treeOf(i): the proof tree of sentence i.
 // A box (> [!box], [!hypothesis], [!rq] …) is one claim (its sentences pooled), shown at its first sentence.
-// ext (optional): links to other notes' paragraphs; one that is 근거·예시… of a claim backs it like a citation
+// ext (optional): links to other notes' paragraphs; one that is evidence, an example … of a claim backs it like a citation
 function claimReport(sents, paras, rec, edges, treeOf, ext) {
   const L = linkIntents(paras, rec, null), groups = new Map();
   for (const q of sents) {
@@ -1000,24 +1017,24 @@ function claimReport(sents, paras, rec, edges, treeOf, ext) {
     const outside = (ext || []).some((x) => has.has(x.s) && !x.out && SUPPORT.has(x.type) && x.p);
     const cited = CITES.test(text) || outside, ev = base.evidence.length > 0, plan = base.planned.some((n) => EVIDENCE_TYPES.has(n.type));
     let state = '부족', note = '';
-    if (kind === '전제') { state = '전제'; note = '전제·정의로 둠'; }
+    if (kind === '전제') { state = '전제'; note = 'set as a premise or definition'; }
     else if (kind === '사실') {
-      if (ev || cited) { state = '갖춤'; note = ev ? '근거' : outside && !CITES.test(text) ? '다른 노트 근거' : '인용'; }
-      else if (plan) { state = '예정'; note = '근거 빈칸'; }
-      else note = tree.length ? '사실 주장인데 풀어 쓰기만 있고 근거·인용이 없음' : '사실 주장인데 근거·인용이 없음';
+      if (ev || cited) { state = '갖춤'; note = ev ? 'evidence' : outside && !CITES.test(text) ? 'evidence in another note' : 'citation'; }
+      else if (plan) { state = '예정'; note = 'evidence slot'; }
+      else note = tree.length ? 'fact claim only elaborated, without evidence or a citation' : 'fact claim without evidence or a citation';
     } else if (kind === '판단') {
-      if (into(['이유', '근거', '예시']) || from(['정리']) || cited || ev) { state = '갖춤'; note = from(['정리']) ? '묶은 바탕' : into(['이유']) ? '이유' : '근거'; }
-      else if (plan) { state = '예정'; note = '근거 빈칸'; }
-      else note = '판단인데 이유나 묶은 바탕이 없음';
+      if (into(['이유', '근거', '예시']) || from(['정리']) || cited || ev) { state = '갖춤'; note = from(['정리']) ? 'sums up its basis' : into(['이유']) ? 'reason' : 'evidence'; }
+      else if (plan) { state = '예정'; note = 'evidence slot'; }
+      else note = 'judgment without a reason or what it sums up';
     } else if (kind === '가설') {
-      if (/기각|반증/.test(text) || near(/기각|반증|판정/) || citing.some((z) => /기각|반증|판정/.test(z.text))) { state = '갖춤'; note = '반증 조건'; }
-      else note = '가설인데 반증·기각 조건과 연결 안 됨';
+      if (/기각|반증/.test(text) || near(/기각|반증|판정/) || citing.some((z) => /기각|반증|판정/.test(z.text))) { state = '갖춤'; note = 'rejection condition'; }
+      else note = 'hypothesis not linked to a rejection condition';
     } else if (kind === '질문') {
-      if (into(['회수']) || citing.some((z) => /답/.test(z.text))) { state = '갖춤'; note = '답하는 문장'; }
-      else note = '질문에 답하는 문장(응답)이 없음';
+      if (into(['회수']) || citing.some((z) => /답/.test(z.text))) { state = '갖춤'; note = 'answering sentence'; }
+      else note = 'no sentence answers the question';
     } else if (kind === '목표') {
-      if (from(['회수']) || into(['이유'])) { state = '갖춤'; note = from(['회수']) ? '답하는 문제' : '이유'; }
-      else note = '목표인데 어떤 문제에 답하는지 연결 안 됨';
+      if (from(['회수']) || into(['이유'])) { state = '갖춤'; note = from(['회수']) ? 'problem it answers' : 'reason'; }
+      else note = 'goal not linked to the problem it answers';
     }
     out.push({ q, kind, ids, tree, st: { state, note, evidence: base.evidence, planned: base.planned } });
   }
@@ -1027,24 +1044,25 @@ function claimReport(sents, paras, rec, edges, treeOf, ext) {
 // ---------- record lint (2026-12-03) ----------
 // Records are written by agents and nothing else checks them; the panel, the proof chain and the claim check all
 // trust them. lintRecord finds records that cannot be right as written (report only):
-//   순환: sentences that support each other in a loop (A 근거 of B, B 부연 of A)
-//   방향: an answer (회수) placed before what it answers (more than 3 sentences ahead: a goal right above its
-//         problem is a layout, not a reversal); a 다음 placed before the sentence it follows
-//   중복: two links on the same pair of sentences (one direction kept, the other dropped silently)
-//   이유 없음: a link without its `why`
-//   근거 의심: a 근거 whose sentence has no source, number, table, figure or link of its own (maybe 부연·이유)
-const LINT_NAME = { cycle: '순환', order: '방향', dup: '중복', nowhy: '이유 없음', weakev: '근거 의심' };
+//   loop: sentences that support each other in a loop (A evidence of B, B elaborates A)
+//   direction: an answer placed before what it answers (more than 3 sentences ahead: a goal right above its
+//         problem is a layout, not a reversal); a "next" placed before the sentence it follows
+//   duplicate: two links on the same pair of sentences (one direction kept, the other dropped silently)
+//   no reason: a link without its `why`
+//   doubtful evidence: an evidence link whose sentence has no source, number, table, figure or link of its own
+//         (maybe an elaboration or a reason)
+const LINT_NAME = { cycle: 'loop', order: 'direction', dup: 'duplicate', nowhy: 'no reason', weakev: 'doubtful evidence' };
 const OWN_SOURCE = /(?<!\\)\[\d+|\\cite|@(?:tab|fig|hyp|eq|rq|def|box):|\[\[|(?:표|그림|Table|Fig\.?|Figure)\s*\d|\d|`초록`|\([^)]*(?:카드|조사|위키|검색|보고서|분석|arXiv|doi|외|et al)[^)]*\)/;
 function lintRecord(sents, R, rec) {
   const out = [], edges = R.edges || [];
-  // 순환: support graph i -> its supporters; a back edge in DFS closes a loop
+  // loop: support graph i -> its supporters; a back edge in DFS closes a loop
   const sup = new Map();
   for (const q of sents) sup.set(q.i, supportersIn(edges, q.i).map((x) => x.j));
   const color = new Map(), stack = [], seen = new Set();
   const dfs = (u) => {
     color.set(u, 1); stack.push(u);
     for (const v of sup.get(u) || []) {
-      if (color.get(v) === 1) { const loop = stack.slice(stack.indexOf(v)); const k = [...loop].sort((x, y) => x - y).join(','); if (!seen.has(k)) { seen.add(k); out.push({ rule: 'cycle', s: loop, msg: `서로 받치는 고리 ${loop.length}문장: 한쪽 연결만 남김(판단 문장이면 이유, 사실이면 근거를 남기고 응답·부연을 뺌)` }); } }
+      if (color.get(v) === 1) { const loop = stack.slice(stack.indexOf(v)); const k = [...loop].sort((x, y) => x - y).join(','); if (!seen.has(k)) { seen.add(k); out.push({ rule: 'cycle', s: loop, msg: `${loop.length} sentences support each other in a loop: keep one direction (a reason for a judgment, evidence for a fact; drop the answer or elaboration)` }); } }
       else if (!color.get(v)) dfs(v);
     }
     stack.pop(); color.set(u, 2);
@@ -1052,39 +1070,39 @@ function lintRecord(sents, R, rec) {
   for (const q of sents) if (!color.get(q.i)) dfs(q.i);
   const pos = (i) => sents[i] ? sents[i].line * 10000 + sents[i].from : i;
   for (const e of edges) {
-    if (e.type === '회수' && pos(e.a) < pos(e.b) && e.b - e.a > 3) out.push({ rule: 'order', s: [e.a, e.b], msg: '응답이 제기보다 앞에 있음: 방향이 뒤집혔거나 부연·요약일 수 있음' });
-    if (e.type === '이어서' && pos(e.a) < pos(e.b)) out.push({ rule: 'order', s: [e.a, e.b], msg: '"다음" 문장이 앞 문장보다 앞에 있음' });
+    if (e.type === '회수' && pos(e.a) < pos(e.b) && e.b - e.a > 3) out.push({ rule: 'order', s: [e.a, e.b], msg: 'the answer comes before what raises it: the direction may be reversed, or it is an elaboration or summary' });
+    if (e.type === '이어서' && pos(e.a) < pos(e.b)) out.push({ rule: 'order', s: [e.a, e.b], msg: 'a "next" sentence comes before the sentence it follows' });
   }
   const pair = new Map();
   for (const e of edges) { const k = Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b); if (!pair.has(k)) pair.set(k, []); pair.get(k).push(e); }
   for (const list of pair.values()) if (list.length > 1 && !(list.length === 2 && list.every((e) => SUPPORT.has(e.type) || e.type === '정리')))
-    out.push({ rule: 'dup', s: [list[0].a, list[0].b], msg: `같은 두 문장에 연결 ${list.length}개 (${list.map((e) => e.type).join('·')})` });
+    out.push({ rule: 'dup', s: [list[0].a, list[0].b], msg: `${list.length} links on the same two sentences (${list.map((e) => relLabel(e.type)).join(', ')})` });
   // same direction twice: recordedRelations keeps the first and drops the rest
   const raw = new Map();
   for (const l of (rec && rec.links) || []) if (l.a && l.b && l.a.h && l.b.h && !l.a.note && !l.b.note && !l.a.file && !l.b.file) { const k = l.a.h + ':' + l.b.h; raw.set(k, (raw.get(k) || []).concat(l.type)); }
   for (const [k, types] of raw) if (types.length > 1) {
     const [ha, hb] = k.split(':'), A = sents.find((q) => fnv(q.text) === ha), B = sents.find((q) => fnv(q.text) === hb);
-    if (A && B) out.push({ rule: 'dup', s: [A.i, B.i], msg: `같은 방향 연결 ${types.length}개 중 ${types[0]}만 쓰임 (${types.join('·')})` });
+    if (A && B) out.push({ rule: 'dup', s: [A.i, B.i], msg: `${types.length} links in the same direction, only ${relLabel(types[0])} is used (${types.map(relLabel).join(', ')})` });
   }
   const nowhy = edges.filter((e) => !e.why);
-  for (const e of nowhy) out.push({ rule: 'nowhy', s: [e.a, e.b], msg: `${e.type} 연결에 이유가 없음` });
-  for (const x of (R.ext || []).concat(R.xf || [])) if (!x.why) out.push({ rule: 'nowhy', s: [x.s], msg: `다른 ${x.note ? '노트' : '파일'}와의 ${x.type} 연결에 이유가 없음` });
+  for (const e of nowhy) out.push({ rule: 'nowhy', s: [e.a, e.b], msg: `${relLabel(e.type)} link without a reason` });
+  for (const x of (R.ext || []).concat(R.xf || [])) if (!x.why) out.push({ rule: 'nowhy', s: [x.s], msg: `${relLabel(x.type)} link to another ${x.note ? 'note' : 'file'} without a reason` });
   const outside = new Set((R.ext || []).concat(R.xf || []).filter((x) => !x.out).map((x) => x.s));
   for (const e of edges) {
     if (e.type !== '근거') continue;
     const q = sents[e.a]; if (!q || q.kind !== 'text' || outside.has(q.i) || OWN_SOURCE.test(q.text)) continue;
-    if (supportersIn(edges, q.i).length) continue;  // it is supported itself (근거·예시·이유, or what it sums up)
-    out.push({ rule: 'weakev', s: [e.a, e.b], msg: '근거로 기록된 문장에 출처·수치·표·그림이 없음: 부연이나 이유일 수 있음' });
+    if (supportersIn(edges, q.i).length) continue;  // it is supported itself (evidence, example, reason, or what it sums up)
+    out.push({ rule: 'weakev', s: [e.a, e.b], msg: 'sentence recorded as evidence has no source, number, table or figure: maybe an elaboration or a reason' });
   }
   return out;
 }
 // ---------- claim coverage by section (2026-12-03) ----------
-// rows: claimReport output (paras: the document's paragraphs, for their `##` section). Per top section (## heading): claims by state, and how many reach evidence (근거·예시)
-// down the proof chain. `front`: the claims of the opening sections (초록·서론·개요·필요성, else the first section
+// rows: claimReport output (paras: the document's paragraphs, for their `##` section). Per top section (## heading): claims by state, and how many reach evidence (evidence or example)
+// down the proof chain. `front`: the claims of the opening sections (abstract, introduction, overview, need, else the first section
 // with claims), the ones a reader meets first, each with whether its chain reaches evidence.
 const FRONT = /초록|요약|abstract|서론|introduction|개요|필요성|배경/i;
 function coverage(rows, paras) {
-  const secOf = (q) => ((paras && paras[q.para] && paras[q.para].top) || (q.head || '').split(' · ')[0] || '(첫머리)').replace(/^#+\s*/, '');
+  const secOf = (q) => ((paras && paras[q.para] && paras[q.para].top) || (q.head || '').split(' · ')[0] || '(top)').replace(/^#+\s*/, '');
   const by = new Map();
   for (const r of rows) {
     const k = secOf(r.q); if (!by.has(k)) by.set(k, { sec: k, n: 0, 갖춤: 0, 예정: 0, 부족: 0, 전제: 0, reach: 0, rows: [] });
@@ -1106,8 +1124,8 @@ function simsFrom(r) {
 }
 const sentenceAt = (sents, line, ch) => sents.find((s) => s.line === line && ch >= s.from && ch <= s.to) || sents.find((s) => s.line === line) || null;
 
-const ROLE_NAME = { definition: '정의', question: '질문', falsifier: '반증', need: '필요 결론', evidence: '근거', hypothesis: '가설', plan: '계획', metric: '지표', contribution: '새로움', heading: '제목', statement: '서술' };
-const EDGE_NAME = { uses: '씀', addresses: '대응', falsifies: '반증', supports: '뒷받침', cites: '인용', refers: '참조', evidence: '근거', relates: '관련' };
+const ROLE_NAME = { definition: 'definition', question: 'question', falsifier: 'falsifier', need: 'needed conclusion', evidence: 'evidence', hypothesis: 'hypothesis', plan: 'plan', metric: 'metric', contribution: 'novelty', heading: 'heading', statement: 'statement' };
+const EDGE_NAME = { uses: 'uses', addresses: 'addresses', falsifies: 'falsifies', supports: 'supports', cites: 'cites', refers: 'refers to', evidence: 'evidence', relates: 'relates' };
 
 // What a line leans on, and what leans on it.
 function context(a, line) {
@@ -1123,8 +1141,8 @@ function context(a, line) {
 
 // ---------- before PDF export (2026-12-03) ----------
 // What will look wrong or unfinished in the PDF, from the note text (and its record's open slots). Each item:
-// { line (0-based), group: '깨짐' | '미완성' | '확인', kind, msg }. Line numbers of the whole note, frontmatter included.
-const EXPORT_GROUPS = ['깨짐', '미완성', '확인'];
+// { line (0-based), group: 'broken' | 'unfinished' | 'check', kind, msg }. Line numbers of the whole note, frontmatter included.
+const EXPORT_GROUPS = ['broken', 'unfinished', 'check'];
 function exportCheck(text, rec) {
   const lines = text.split('\n'), out = [];
   const add = (line, group, kind, msg) => out.push({ line, group, kind, msg });
@@ -1158,34 +1176,34 @@ function exportCheck(text, rec) {
   lines.forEach((l, k) => {
     if (!body(k)) return;
     const t = strip(l);
-    // 깨짐
+    // broken
     for (const m of t.matchAll(/(?<![\w@])@((?:tab|fig|hyp|box|def|rq):[^\s.,;:)\]}]+?)(?=[\s.,;:)\]}]|[가-힣]|$)/g)) {
       const id = m[1]; let ok = defined.has(id);
       if (!ok) for (const d of defined) if (id.startsWith(d)) { ok = true; break; }   // a Korean particle glued to the id
-      if (!ok) add(k, '깨짐', '참조', `@${id}: 이 이름의 표·그림·상자가 없어 PDF에 빨간 원문으로 찍힘`);
+      if (!ok) add(k, 'broken', 'reference', `@${id}: no table, figure or box has this name, so the PDF prints the raw text in red`);
     }
-    if (isRefLine(k) && /^\s*[-*+]\s+\[\d+\]/.test(l)) add(k, '깨짐', '참고문헌', '`- [n]`은 체크박스로 바뀜: `\\[n\\]`로 쓰기');
-    if (/^\s*(표|Table|Tab\.|그림|Figure|Fig\.)\s*\d+\s*[.:：]/.test(t)) add(k, '깨짐', '캡션', '손으로 단 번호: PDF 번호와 겹쳐 두 번 찍힘 (`표: 제목` 꼴로)');
+    if (isRefLine(k) && /^\s*[-*+]\s+\[\d+\]/.test(l)) add(k, 'broken', 'references', '`- [n]` turns into a checkbox: write `\\[n\\]`');
+    if (/^\s*(표|Table|Tab\.|그림|Figure|Fig\.)\s*\d+\s*[.:：]/.test(t)) add(k, 'broken', 'caption', 'hand-written number: printed twice with the PDF numbering (write `표: title`)');
     if (/^\s*(표|Table|Tab\.)\s*[:：]\s*\S/.test(t)) {
       let j = k + 1; while (j < lines.length && !lines[j].trim()) j++;
-      if (!/^\s*\|/.test(lines[j] || '')) add(k, '깨짐', '캡션', '표 캡션 아래 표가 없음 (캡션과 표 사이에는 빈 줄 하나만)');
+      if (!/^\s*\|/.test(lines[j] || '')) add(k, 'broken', 'caption', 'no table under the table caption (leave one blank line between caption and table)');
     }
-    // 미완성
-    if (/^\s*>\s*\[!figure\]/i.test(l)) { figureCallouts++; add(k, '미완성', '그림 자리', '아직 그리지 않은 그림: ' + l.replace(/^\s*>\s*\[!figure\]\s*/i, '').slice(0, 50)); }
-    if (/\\todo|\bTODO\b|작성 예정|\bTBD\b|\?\?\?/.test(t)) add(k, '미완성', '쓸 자리', t.trim().slice(0, 60));
-    // 확인
-    if (/(?<!!)\[\[[^\]]+\]\]/.test(t)) add(k, '확인', '위키링크', 'PDF에서 열리지 않는 노트 링크 (외부 전달본이면 일반 글로)');
-    if (isRefLine(k) && /(?<!\]\()https?:\/\/\S+/.test(t.replace(/\[[^\]]*\]\([^)]*\)/g, ''))) add(k, '확인', '참고문헌', '맨 URL: `[저자, 제목, 매체, 연도](URL)` 꼴로');
+    // unfinished
+    if (/^\s*>\s*\[!figure\]/i.test(l)) { figureCallouts++; add(k, 'unfinished', 'figure placeholder', 'figure not drawn yet: ' + l.replace(/^\s*>\s*\[!figure\]\s*/i, '').slice(0, 50)); }
+    if (/\\todo|\bTODO\b|작성 예정|\bTBD\b|\?\?\?/.test(t)) add(k, 'unfinished', 'to write', t.trim().slice(0, 60));
+    // check
+    if (/(?<!!)\[\[[^\]]+\]\]/.test(t)) add(k, 'check', 'wiki link', 'note link does not open in a PDF (plain text for a shared copy)');
+    if (isRefLine(k) && /(?<!\]\()https?:\/\/\S+/.test(t.replace(/\[[^\]]*\]\([^)]*\)/g, ''))) add(k, 'check', 'references', 'bare URL: write `[author, title, venue, year](URL)`');
     if (/^\s*\|/.test(t) && !/^\s*\|/.test(lines[k - 1] || '') && k > firstH2 && firstH2 >= 0 && !/!\[\[[^\]]+\.(png|jpe?g|gif|svg|webp)/i.test(lines.slice(k, k + 4).join(' '))) {
       let j = k - 1; while (j >= 0 && !lines[j].trim()) j--;
-      if (!/^\s*(표|Table|Tab\.)\s*\d*\s*[.:：]/.test(lines[j] || '')) add(k, '확인', '표', '캡션 없는 본문 표: PDF에서 번호 없이 나감');
+      if (!/^\s*(표|Table|Tab\.)\s*\d*\s*[.:：]/.test(lines[j] || '')) add(k, 'check', 'table', 'body table without a caption: printed without a number');
     }
   });
-  for (const [n, k] of cited) if (refHead >= 0 && !entries.has(n)) add(k, '깨짐', '인용', `[${n}]: 참고문헌에 ${n}번 항목이 없음`);
-  if (refHead < 0 && cited.size) { const [n, k] = [...cited][0]; add(k, '깨짐', '인용', `[${n}] 등 인용 번호가 있는데 참고문헌 절이 없음`); }
-  for (const [n, k] of entries) if (!cited.has(n)) add(k, '확인', '참고문헌', `${n}번은 본문에서 인용되지 않음`);
-  if (refHead >= 0) { let j = refHead - 1; while (j >= 0 && !lines[j].trim()) j--; if ((lines[j] || '').trim() !== '---') add(refHead, '확인', '참고문헌', '참고문헌 위에 `---`가 없음 (PDF 쪽 나눔·구분선)'); }
-  for (const z of (rec && rec.slots) || []) if (!z.fill) add(Math.max(0, (z.line || 1) - 1), '미완성', '빈칸', `빈칸 ${z.id} [${z.state || '미착수'}] ${z.desc || ''}`.slice(0, 80));
+  for (const [n, k] of cited) if (refHead >= 0 && !entries.has(n)) add(k, 'broken', 'citation', `[${n}]: no entry ${n} in the references`);
+  if (refHead < 0 && cited.size) { const [n, k] = [...cited][0]; add(k, 'broken', 'citation', `citation numbers such as [${n}] but no references section`); }
+  for (const [n, k] of entries) if (!cited.has(n)) add(k, 'check', 'references', `entry ${n} is never cited in the text`);
+  if (refHead >= 0) { let j = refHead - 1; while (j >= 0 && !lines[j].trim()) j--; if ((lines[j] || '').trim() !== '---') add(refHead, 'check', 'references', 'no `---` above the references (PDF page break and rule)'); }
+  for (const z of (rec && rec.slots) || []) if (!z.fill) add(Math.max(0, (z.line || 1) - 1), 'unfinished', 'slot', `slot ${z.id} [${enLabel(z.state || '미착수')}] ${z.desc || ''}`.slice(0, 80));
   out.sort((a, b) => EXPORT_GROUPS.indexOf(a.group) - EXPORT_GROUPS.indexOf(b.group) || a.line - b.line);
   return out;
 }
@@ -1193,12 +1211,12 @@ function exportCheck(text, rec) {
 
 // ---------- review comments from a PDF (2026-12-03) ----------
 // rec.reviews: [{ id, page, type, author, comment, quote, at: sentence anchor, date }]. Each is found again in the
-// current text by its sentence anchor; changed = the sentence was rewritten since the comment was imported (고침).
+// current text by its sentence anchor; changed = the sentence was rewritten since the comment was imported (revised).
 function reviewsFor(sents, rec) {
   return ((rec && rec.reviews) || []).map((r) => { const m = r.at ? resolveSent(sents, r.at) : null; return { r, q: m ? m.s : null, changed: m ? m.changed : false }; });
 }
 
-if (typeof module !== 'undefined') module.exports = { reviewsFor, exportCheck, EXPORT_GROUPS, analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage };
+if (typeof module !== 'undefined') module.exports = { reviewsFor, exportCheck, EXPORT_GROUPS, analyze, context, expandRanges, tokenRe, parseTargets, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, resolveAnchor, linkIntents, norm, plain, ROLES, sentences, sentenceRelations, sentenceAt, simsFrom, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, texParse, texInputs, plainTex, REL_EN, REL_KO, relLabel, REL_FROM_EN, SUPPORT, CLAIM_ROLES, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, claimKindOf, calloutOf, CLAIM_KINDS, resolveAnchors, citeChecks, citeState, CITE_NAME, CITE_WEAK, lintRecord, LINT_NAME, coverage, LABEL, enLabel, fromLabel, SLOT_STATES };
 // The panel's own entry: frontmatter from Obsidian's cache, links resolved by Obsidian.
 function analyzeNote(app, file, text) {
   const fm = (app.metadataCache.getFileCache(file) || {}).frontmatter || {};
@@ -1249,9 +1267,9 @@ function sentenceExtension(plugin) {
       const [cf, ct] = pos(s); if (ct > cf) ranges.push(Decoration.mark({ class: 'wt-s-cur' }).range(cf, ct));
       if (labels.size) {
         const far = (g.ext || []).filter((x) => x.s === s.i).length;
-        ranges.push(Decoration.widget({ widget: new RelLabel(linkSummary(labels, s.i) + (far ? `   다른 노트 ${far}` : ''), 'wt-s-sum'), side: 1 }).range(ct));
+        ranges.push(Decoration.widget({ widget: new RelLabel(linkSummary(labels, s.i) + (far ? `   other notes ${far}` : ''), 'wt-s-sum'), side: 1 }).range(ct));
       } else if ((g.ext || []).some((x) => x.s === s.i)) {
-        ranges.push(Decoration.widget({ widget: new RelLabel(`다른 노트 ${(g.ext || []).filter((x) => x.s === s.i).length}`, 'wt-s-sum'), side: 1 }).range(ct));
+        ranges.push(Decoration.widget({ widget: new RelLabel(`other notes ${(g.ext || []).filter((x) => x.s === s.i).length}`, 'wt-s-sum'), side: 1 }).range(ct));
       }
       for (const [j, ts] of labels) {
         const [f, t] = pos(g.sents[j]); if (t <= f) continue;
@@ -1263,7 +1281,7 @@ function sentenceExtension(plugin) {
   }, { decorations: (v) => v.decorations });
 }
 
-// ---------- reading view: the same marks as the editor (2026-12-01 user: 미리보기와 쓰기 모드가 달라지면 안 됨) ----------
+// ---------- reading view: the same marks as the editor (2026-12-01 user: reading and editing views must not differ) ----------
 // Rendered blocks carry their source lines (data-wt-ls / data-wt-le). A sentence is found in its block by its text
 // (letters and digits only, so Markdown marks, citations and spacing do not matter); the current one and the ones
 // linked to it get the editor's tint and underline (CSS highlights, no DOM change) and the editor's labels.
@@ -1322,7 +1340,7 @@ function rvPaint(plugin, view) {
   if (c) {
     const r = rvRange(c.ix, c.f, c.t); if (r) curR.push(r);
     const far = (g.ext || []).filter((x) => x.s === s.i).length;
-    const sum = labels.size ? linkSummary(labels, s.i) + (far ? `   다른 노트 ${far}` : '') : far ? `다른 노트 ${far}` : '';
+    const sum = labels.size ? linkSummary(labels, s.i) + (far ? `   other notes ${far}` : '') : far ? `other notes ${far}` : '';
     if (sum && r) marks.push({ end: true, r: r.cloneRange(), text: sum, cls: 'wt-s-sum' });
   }
   for (const [j, ts] of labels) {
@@ -1361,8 +1379,8 @@ function rvSentenceAt(plugin, view, evt) {
 function projectOf(path) {
   const p = path.split('/');
   if (p[0] === '01_Projects' && p.length > 2) return p[1].replace(/^\d+_/, '');
-  if (p[0] === '04_Archive') return '아카이브 · ' + (p.length > 3 ? p[p.length - 2 - (p[p.length - 2] === 'Cards' ? 1 : 0)] : p[1]).replace(/^\d+_/, '');
-  return p.length > 1 ? p[0].replace(/^\d+_/, '') : '볼트';
+  if (p[0] === '04_Archive') return 'Archive · ' + (p.length > 3 ? p[p.length - 2 - (p[p.length - 2] === 'Cards' ? 1 : 0)] : p[1]).replace(/^\d+_/, '');
+  return p.length > 1 ? p[0].replace(/^\d+_/, '') : 'Vault';
 }
 
 // Markdown emphasis shown as plain text in the panel; sentence records keep the raw text, so anchors do not change.
@@ -1375,11 +1393,11 @@ function unmarkText(root) {
 class TrackerView extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; this.selected = null; this.cursorLine = -1; }
   getViewType() { return VIEW; }
-  getDisplayText() { return '추적'; }
+  getDisplayText() { return 'Tracker'; }
   getIcon() { return 'list-checks'; }
   async onOpen() {
     // the panel shows sentences as plain text: drop Markdown marks (**bold**, __bold__, ==mark==, `code`) wherever they appear,
-    // including text drawn later by async blocks (2026-12-01 user: "오른쪽 부분에서 ** 이런 표시도 안 나왔으면")
+    // including text drawn later by async blocks (2026-12-01 user: "no ** marks on the right side either")
     this.unmarkObs = new MutationObserver(() => unmarkText(this.contentEl));
     this.unmarkObs.observe(this.contentEl, { childList: true, subtree: true, characterData: true });
     this.render();
@@ -1387,8 +1405,8 @@ class TrackerView extends ItemView {
   label(id, mode) { return mode === 'track' ? id : id.split('/').pop().replace(/\.md$/, ''); }
   get wide() { return false; }  // side panel only (2026-12-01: the wide view was removed)
   secLabel(s) {
-    if (this.wide) return s.name === '머리' ? '머리' : (s.name || '').replace(/^(\d+\.)\s*연구과제의\s*/, '$1 ').slice(0, 16);
-    const m = /^(\d+)/.exec(s.name || ''); return m ? m[1] : (s.name === '머리' ? '·' : (s.name || '').slice(0, 2));
+    if (this.wide) return s.name === '(top)' ? '(top)' : (s.name || '').replace(/^(\d+\.)\s*연구과제의\s*/, '$1 ').slice(0, 16);
+    const m = /^(\d+)/.exec(s.name || ''); return m ? m[1] : (s.name === '(top)' ? '·' : (s.name || '').slice(0, 2));
   }
 
   block(title, parent) { const b = (parent || this.contentEl).createDiv({ cls: 'wt-block' }); b.createEl('div', { cls: 'wt-head', text: title }); return b; }
@@ -1415,13 +1433,13 @@ class TrackerView extends ItemView {
       const fm = (this.app.metadataCache.getFileCache(f) || {}).frontmatter;
       if (fm && fm.track) add(projectOf(f.path), 'note:' + f.path, f.basename.replace(/^\d{4}-\d{2}-\d{2} /, ''));
     }
-    for (const x of this.plugin.papers()) add('논문 (PDF로 열림)', 'paper:' + x.main, x.name);
-    const keys = [...groups.keys()].sort((a, b) => (a.startsWith('논문') - b.startsWith('논문')) || (a.startsWith('아카이브') - b.startsWith('아카이브')) || a.localeCompare(b));
+    for (const x of this.plugin.papers()) add('Papers (open as PDF)', 'paper:' + x.main, x.name);
+    const keys = [...groups.keys()].sort((a, b) => (a.startsWith('Papers') - b.startsWith('Papers')) || (a.startsWith('Archive') - b.startsWith('Archive')) || a.localeCompare(b));
     const cur = this.plugin.source || '';
-    let label = '현재 노트';
-    if (!cur && this.plugin.paperActive) label = '현재 논문';
+    let label = 'Current note';
+    if (!cur && this.plugin.paperActive) label = 'Current paper';
     for (const k of keys) for (const o of groups.get(k)) if (o.value === cur) label = `${k} · ${o.text}`;
-    if (cur.startsWith('note:') && label === '현재 노트') { const pf = this.pinned(); if (pf) label = pf.basename.replace(/^\d{4}-\d{2}-\d{2} /, ''); }
+    if (cur.startsWith('note:') && label === 'Current note') { const pf = this.pinned(); if (pf) label = pf.basename.replace(/^\d{4}-\d{2}-\d{2} /, ''); }
     // a list drawn inside the panel instead of the native popup, so it follows the theme
     const btn = bar.createDiv({ cls: 'wt-src' + (this.menuOpen ? ' is-open' : '') });
     btn.createSpan({ cls: 'wt-src-label', text: label });
@@ -1431,7 +1449,7 @@ class TrackerView extends ItemView {
       // 2026-12-01: a search box over every note in the vault; with no query, the notes with records (most recent
       // first), then the tracked notes by project and the papers
       const box = el.createDiv({ cls: 'wt-src-list' });
-      const q = box.createEl('input', { cls: 'wt-src-search', attr: { type: 'text', placeholder: '파일명으로 찾기 (모든 노트)' } });
+      const q = box.createEl('input', { cls: 'wt-src-search', attr: { type: 'text', placeholder: 'Find by file name (all notes)' } });
       const list = box.createDiv();
       const pick = (value) => {
         this.menuOpen = false;
@@ -1452,13 +1470,13 @@ class TrackerView extends ItemView {
         if (words.length) {
           const hits = this.app.vault.getMarkdownFiles().filter((f) => { const t = f.path.toLowerCase(); return words.every((w) => t.includes(w)); })
             .sort((x, y) => (words.every((w) => y.basename.toLowerCase().includes(w)) - words.every((w) => x.basename.toLowerCase().includes(w))) || y.stat.mtime - x.stat.mtime).slice(0, 40);
-          if (!hits.length) list.createDiv({ cls: 'wt-src-group', text: '찾은 노트 없음' });
+          if (!hits.length) list.createDiv({ cls: 'wt-src-group', text: 'No notes found' });
           for (const f of hits) item(list, 'note:' + f.path, short(f), projectOf(f.path));
           return;
         }
-        item(list, '', '열린 노트·논문 따라가기');
+        item(list, '', 'Follow the open note or paper');
         const rec = this.plugin.recordedNotes().slice(0, 15);
-        if (rec.length) { list.createDiv({ cls: 'wt-src-group', text: '기록 있는 노트 (최근)' }); for (const f of rec) item(list, 'note:' + f.path, short(f), projectOf(f.path)); }
+        if (rec.length) { list.createDiv({ cls: 'wt-src-group', text: 'Notes with records (recent)' }); for (const f of rec) item(list, 'note:' + f.path, short(f), projectOf(f.path)); }
         for (const k of keys) { list.createDiv({ cls: 'wt-src-group', text: k }); for (const o of groups.get(k)) item(list, o.value, o.text); }
       };
       q.addEventListener('input', draw);
@@ -1470,9 +1488,9 @@ class TrackerView extends ItemView {
     const pin = this.pinned();
     if (pin && !this.menuOpen) {
       const st = el.createDiv({ cls: 'wt-pin' });
-      st.createSpan({ cls: 'wt-pin-k', text: '고정' });
+      st.createSpan({ cls: 'wt-pin-k', text: 'Pinned' });
       st.createSpan({ cls: 'wt-pin-v', text: pin.basename });
-      const back = st.createEl('button', { cls: 'wt-ok', text: '현재 노트 따라가기' });
+      const back = st.createEl('button', { cls: 'wt-ok', text: 'Follow current note' });
       back.onClickEvent(() => { this.plugin.source = ''; this.render(); });
     }
   }
@@ -1483,7 +1501,7 @@ class TrackerView extends ItemView {
     this.sourceBar(el);
     if (!this.pinned() && this.plugin.paperActive) return this.renderPaper(el, this.plugin.paperActive);
     const file = this.pinned() || this.plugin.file;
-    if (!file) { el.createEl('p', { text: '마크다운 노트를 열면 추적이 보임.' }); return; }
+    if (!file) { el.createEl('p', { text: 'Open a Markdown note to see its tracking.' }); return; }
     const text = await this.app.vault.cachedRead(file);
     const a = analyzeNote(this.app, file, text);
     const paras = paragraphs(text), rec = await this.plugin.readRec(file);
@@ -1492,7 +1510,7 @@ class TrackerView extends ItemView {
     this.recStamp = this.plugin.recStamp(file);
     const t = el.createDiv({ cls: 'wt-title-row' });
     t.createDiv({ cls: 'wt-title', text: file.basename });
-    const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? '현재 문장' : '문서 지도' });
+    const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? 'Current sentence' : 'Document map' });
     mb.onClickEvent(() => { this.mapMode = !this.mapMode; this.render(); });
     this.brokenStrip(el, file, text, rec, L);
     if (this.mapMode) { this.currentBox = null; return this.renderMap(el); }
@@ -1512,26 +1530,26 @@ class TrackerView extends ItemView {
     tt.createDiv({ cls: 'wt-title', text: x ? x.short : px().basename(main) });
     tt.createDiv({ cls: 'wt-subtitle', text: [x && x.sub, x && x.project, px().basename(this.plugin.pdfOf(main))].filter(Boolean).join(' · ') });
     const cur = this.plugin.paperCur && this.plugin.paperCur.main === main ? this.plugin.paperCur : null;
-    if (!cur) { el.createDiv({ cls: 'wt-empty', text: 'PDF에서 문장을 누르면 이어진 문장이 보임' }); return; }
+    if (!cur) { el.createDiv({ cls: 'wt-empty', text: 'Click a sentence in the PDF to see its links' }); return; }
     // records written before the source changed: sentences edited since (their links kept, marked) and links lost
     try {
       const g0 = this.plugin.paperGraph(cur.file), ch = g0.edges.filter((e) => e.changed).length + g0.xf.filter((x) => x.changed).length;
-      if (ch || g0.lost) el.createDiv({ cls: 'wt-sub', text: `${px().basename(cur.file)}: 기록 뒤 바뀐 문장에 걸린 연결 ${ch}${g0.lost ? ', 사라진 연결 ' + g0.lost : ''} — 쓰는 에이전트가 wt.js gaps --since rec로 바뀐 곳만 다시 기록` });
+      if (ch || g0.lost) el.createDiv({ cls: 'wt-sub', text: `${px().basename(cur.file)}: links on sentences changed since recorded ${ch}${g0.lost ? ', lost links ' + g0.lost : ''} — the writing agent re-records only the changes with wt.js gaps --since rec` });
     } catch (e) {}
-    let g; try { g = this.plugin.paperGraph(cur.file); } catch (e) { el.createDiv({ cls: 'wt-empty', text: '읽지 못함: ' + e.message }); return; }
+    let g; try { g = this.plugin.paperGraph(cur.file); } catch (e) { el.createDiv({ cls: 'wt-empty', text: 'Could not read: ' + e.message }); return; }
     const q = g.sents[cur.i]; if (!q) return;
     const links = this.plugin.paperLinks(g, cur.i, cur.file);
-    const hb = this.block('현재 문장', el);
+    const hb = this.block('Current sentence', el);
     hb.createDiv({ cls: 'wt-place', text: px().basename(cur.file) + (q.head ? ' · ' + q.head : '') });
     hb.createDiv({ cls: 'wt-quote', text: q.text.slice(0, this.wide ? 500 : 300) });
     const L = linkIntents(g.paras, g.rec, null).byPara.get(q.para);
-    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
+    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: 'Paragraph intent' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
     const textOf = (key) => { const k = key.lastIndexOf('#'), f = key.slice(0, k); let q2 = null; try { q2 = this.plugin.paperGraph(f).sents[Number(key.slice(k + 1))]; } catch (e) {} return { place: [f !== cur.file ? px().basename(f) : '', q2 && q2.head !== q.head ? q2.head : ''].filter(Boolean).join(' · '), text: q2 ? q2.text : key, line: q2 ? q2.line : null }; };
     const pick = (key) => { const k = key.lastIndexOf('#'); this.plugin.paperSelect(main, key.slice(0, k), Number(key.slice(k + 1)), true); };
     this.plugin.proofBlock(el, proofTree(cur.file + '#' + cur.i, (k) => this.plugin.paperSupport(k)), cur.file + '#' + cur.i, textOf, pick, true);
     const n = links.list.length + links.notes.length;
-    const lb = this.block(n ? `이어진 문장 ${n}` : '이어진 문장', el);
-    if (!n) lb.createDiv({ cls: 'wt-empty', text: g.edges.length || g.xf.length || g.inc.length ? '없음' : '이 파일에는 기록이 없음(쓰는 에이전트가 wt.js links로 남김)' });
+    const lb = this.block(n ? `Linked sentences ${n}` : 'Linked sentences', el);
+    if (!n) lb.createDiv({ cls: 'wt-empty', text: g.edges.length || g.xf.length || g.inc.length ? 'None' : 'No records in this file (the writing agent adds them with wt.js links)' });
     this.plugin.linkRows(lb, main, cur.file, cur.i, links, this.wide);
     // unproven claims across the paper
     const un = [];
@@ -1540,7 +1558,7 @@ class TrackerView extends ItemView {
   }
 
   // The sentence under the cursor and the sentences it is connected to, each named by how it relates
-  // to this one (근거, 풀어씀, 예고, …). Nothing to confirm: the panel only shows.
+  // to this one (evidence, elaborates, raises, …). Nothing to confirm: the panel only shows.
   renderCurrent() {
     if (!this.currentBox || !this.last || (this.last.file !== this.plugin.file && !this.pinned())) return;
     if (this.mapMode) return;
@@ -1550,19 +1568,19 @@ class TrackerView extends ItemView {
     const cur = this.plugin.cur && this.plugin.cur.path === file.path ? this.plugin.cur.i : null;
     const s = cur != null ? g.sents[cur] : null;
     this.curSent = s;
-    if (!s) { this.curLines = null; box.createDiv({ cls: 'wt-empty', text: '문장에 커서를 두면 이어진 문장이 보임' }); return; }
+    if (!s) { this.curLines = null; box.createDiv({ cls: 'wt-empty', text: 'Put the cursor in a sentence to see its links' }); return; }
     const p = g.paras[s.para];
-    const head = this.block('현재 문장', box);
+    const head = this.block('Current sentence', box);
     if (s.head) head.createDiv({ cls: 'wt-place', text: s.head });
     head.createDiv({ cls: 'wt-quote', text: s.text.slice(0, this.wide ? 500 : 220) });
     const x = L.byPara.get(p.idx);
-    if (x && x.intent) { const it = head.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: x.intent }); }
+    if (x && x.intent) { const it = head.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: 'Paragraph intent' }); it.createSpan({ cls: 'wt-intent-v', text: x.intent }); }
     // citation checks of this sentence (wt.js cite): weak or since-changed ones in red, the rest quiet
     for (const c of (g.cites || []).filter((z) => z.s === s.i)) {
       const st = citeState(c), row = head.createDiv({ cls: 'wt-cite' + (st ? ' is-todo' : '') });
-      row.createSpan({ cls: 'wt-cite-k', text: `인용 [${c.n}] ${st || CITE_NAME[c.verdict] || c.verdict}` });
+      row.createSpan({ cls: 'wt-cite-k', text: `Citation [${c.n}] ${st || CITE_NAME[c.verdict] || c.verdict}` });
       if (c.note) row.createSpan({ cls: 'wt-cite-v', text: c.note });
-      setTooltip(row, `${c.checked} 확인${c.level ? ' · ' + c.level + '까지 읽음' : ''}${c.changed ? ' · 확인 뒤 문장이 바뀜' : ''}${c.source ? '\n' + c.source : ''}`);
+      setTooltip(row, `Checked ${c.checked}${c.level ? ' · read up to ' + c.level : ''}${c.changed ? ' · sentence changed since the check' : ''}${c.source ? '\n' + c.source : ''}`);
     }
 
     // connections: sentence relations, plus the line analysis (definitions, citations, chapters) moved onto sentences
@@ -1575,21 +1593,21 @@ class TrackerView extends ItemView {
     }
     const firstOn = (line) => { const q = g.sents.find((z) => z.line === line); return q ? q.i : null; };
     const c = context(a, s.line);
-    const OUT = { uses: (e) => `${e.item} 정의`, addresses: (e) => `${e.item} 질문`, falsifies: () => '반증 대상', supports: () => '근거', cites: (e) => `참고문헌 ${e.item}`, refers: (e) => `${e.item}`, evidence: () => '근거', relates: (e) => e.item };
-    const IN = { uses: (e) => `${e.item}을(를) 씀`, addresses: () => '답', falsifies: () => '반증 조건', supports: () => '결론', cites: () => '인용한 문장', refers: () => '가리키는 문장', evidence: () => '주장', relates: () => '함께 다룸' };
+    const OUT = { uses: (e) => `${e.item} definition`, addresses: (e) => `${e.item} question`, falsifies: () => 'falsifies', supports: () => 'evidence', cites: (e) => `reference ${e.item}`, refers: (e) => `${e.item}`, evidence: () => 'evidence', relates: (e) => e.item };
+    const IN = { uses: (e) => `uses ${e.item}`, addresses: () => 'answer', falsifies: () => 'rejection condition', supports: () => 'conclusion', cites: () => 'citing sentence', refers: () => 'pointing sentence', evidence: () => 'claim', relates: () => 'covered together' };
     for (const e of c.dependsOn) if (e.to != null) addLink(firstOn(e.to), (OUT[e.type] || (() => e.type))(e));
     for (const e of c.dependents) addLink(firstOn(e.from), (IN[e.type] || (() => e.type))(e));
     const order = [...links.keys()].sort((u, v) => u - v);
-    // 증명 사슬 (same document): what supports this sentence, followed down
+    // proof chain (same document): what supports this sentence, followed down
     if (g.recorded) {
       const key = (i) => file.path + '#' + i, idx = (k) => Number(k.slice(k.lastIndexOf('#') + 1));
       const tree = proofTree(key(s.i), (k) => supportersIn(g.edges, idx(k)).map((x) => ({ key: key(x.j), type: x.type, why: x.why })).concat(plannedSupporters(g.planned || [], idx(k), file.path)));
       this.plugin.proofBlock(box, tree, key(s.i), (k) => { const q = g.sents[idx(k)]; return { place: q.head !== s.head ? q.head : '', text: q.text, line: q.line }; }, (k) => { const q = g.sents[idx(k)]; this.plugin.jump(file, q.line, false, q.from); }, false);
     }
-    // reference entries ([n] lines, 참고문헌 section) go to their own folded group under the body links
+    // reference entries ([n] lines, references section) go to their own folded group under the body links
     const refs = order.filter((j) => isRefSent(g.sents[j])), body0 = order.filter((j) => !isRefSent(g.sents[j]));
-    const blk = this.block(body0.length ? `이어진 문장 ${body0.length}` : '이어진 문장', box);
-    if (!body0.length) blk.createDiv({ cls: 'wt-empty', text: '없음' });
+    const blk = this.block(body0.length ? `Linked sentences ${body0.length}` : 'Linked sentences', box);
+    if (!body0.length) blk.createDiv({ cls: 'wt-empty', text: 'None' });
     const max = this.wide ? 60 : 24;
     const relRow = (parent, j) => {
       const q = g.sents[j];
@@ -1599,16 +1617,16 @@ class TrackerView extends ItemView {
       if (q.head && q.head !== s.head) body.createDiv({ cls: 'wt-rel-src', text: q.head });
       body.createDiv({ cls: 'wt-line', text: `L${q.line + 1}  ${q.text.slice(0, this.wide ? 260 : 120)}` });
       if (whys.has(j)) body.createDiv({ cls: 'wt-why', text: whys.get(j) });
-      if (changed.has(j)) body.createDiv({ cls: 'wt-sub', text: '쓴 뒤 문장이 바뀜' });
+      if (changed.has(j)) body.createDiv({ cls: 'wt-sub', text: 'Sentence changed since recorded' });
       r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from));
     };
     for (const j of body0.slice(0, max)) relRow(blk, j);
-    if (body0.length > max) blk.createDiv({ cls: 'wt-empty', text: `외 ${body0.length - max}개` });
+    if (body0.length > max) blk.createDiv({ cls: 'wt-empty', text: `${body0.length - max} more` });
     if (refs.length) {
       const fold = blk.createDiv({ cls: 'wt-fold' });
       const hd = fold.createDiv({ cls: 'wt-fold-head' }), fb = fold.createDiv({ cls: 'wt-fold-body' });
       const draw = () => {
-        hd.setText(`${this.refOpen ? '▾' : '▸'} 참고문헌 · ${refs.length}`);
+        hd.setText(`${this.refOpen ? '▾' : '▸'} References · ${refs.length}`);
         fb.empty();
         if (this.refOpen) for (const j of refs) relRow(fb, j);
       };
@@ -1620,7 +1638,7 @@ class TrackerView extends ItemView {
     for (const x of g.ext || []) if (x.s === s.i) far.push({ note: x.note, line: x.p ? x.p.start : (x.at && x.at.line) || 0, label: relLabel(x.out ? REL_BACK[x.type] : x.type), text: x.p ? x.p.show : (x.at && x.at.text) || '', why: x.why });
     for (const x of this.plugin.incomingFor(file.path)) { const r = resolveAnchor(g.paras, x.at); if (r && r.p.idx === p.idx) far.push({ note: x.from, line: x.line || 0, label: relLabel(x.fromIsA ? x.type : REL_BACK[x.type]), text: x.text || '', why: x.why }); }
     if (far.length) {
-      const fb = this.block(`다른 노트 ${far.length}`, box);
+      const fb = this.block(`Other notes ${far.length}`, box);
       for (const x of far) {
         const r = fb.createDiv({ cls: 'wt-row wt-rel' });
         r.createSpan({ cls: 'wt-tag', text: x.label });
@@ -1632,8 +1650,8 @@ class TrackerView extends ItemView {
       }
     }
     const kind = KIND_NAME[this.plugin.kindOf(file)];
-    if (g.recorded) blk.createDiv({ cls: 'wt-sub', text: `${kind} 노트 · 글을 쓴 에이전트가 기록한 연결` + (g.lost ? ` · 문장이 사라진 기록 ${g.lost}` : '') });
-    else blk.createDiv({ cls: 'wt-sub', text: `${kind} 노트 · 추정한 연결 (기록 없음)` });
+    if (g.recorded) blk.createDiv({ cls: 'wt-sub', text: `${kind} note · links recorded by the writing agent` + (g.lost ? ` · records whose sentence is gone ${g.lost}` : '') });
+    else blk.createDiv({ cls: 'wt-sub', text: `${kind} note · guessed links (no record)` });
     this.curLines = new Set([...order.map((j) => g.sents[j].line), s.line]);
     if (g.recorded) {
       const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type, why: x.why })));
@@ -1643,18 +1661,18 @@ class TrackerView extends ItemView {
     // PDF review comments on this sentence (imported with the command; kept in the record)
     const revs = reviewsFor(g.sents, this.last.rec).filter((x) => x.q && x.q.i === s.i);
     if (revs.length) {
-      const rb = this.block(`검토 의견 ${revs.length}`, box);
+      const rb = this.block(`Review comments ${revs.length}`, box);
       for (const x of revs) {
         const r = rb.createDiv({ cls: 'wt-row wt-rel' });
-        r.createSpan({ cls: 'wt-tag', text: x.changed ? '고침' : '그대로' });
+        r.createSpan({ cls: 'wt-tag', text: x.changed ? 'revised' : 'unchanged' });
         const body = r.createDiv({ cls: 'wt-rel-body' });
-        body.createDiv({ cls: 'wt-line', text: `${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
+        body.createDiv({ cls: 'wt-line', text: `p. ${x.r.page} ${enLabel(x.r.type)}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
         if (x.r.quote) body.createDiv({ cls: 'wt-why', text: '“' + x.r.quote + '”' });
       }
     }
   }
 
-  // 기록 끊김 (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
+  // Broken record (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
   // sentence is gone, links matched to a reworded sentence (to read again), paragraphs without an intent — and one
   // button that copies a request to hand to the writing agent. Shown only for notes with a record.
   brokenStrip(el, file, text, rec, L) {
@@ -1666,21 +1684,21 @@ class TrackerView extends ItemView {
     const noIntent = g.paras.filter((p) => sentsOf.has(p.idx) && p.kind !== 'figure' && !L.byPara.has(p.idx) && !g.sents.filter((q) => q.para === p.idx).every((q) => isRefSent(q))).length;
     if (!lost && !changed && !noIntent) return;
     const box = el.createDiv({ cls: 'wt-broken' });
-    box.createSpan({ cls: 'wt-broken-k', text: '기록 끊김' });
-    box.createSpan({ cls: 'wt-broken-v', text: [lost ? `사라진 연결 ${lost}` : '', changed ? `다시 읽을 연결 ${changed}` : '', noIntent ? `의도 없는 문단 ${noIntent}` : ''].filter(Boolean).join(' · ') });
-    const b = box.createEl('button', { cls: 'wt-ok', text: '요청 복사' });
-    setTooltip(b, '이 노트의 기록을 고쳐 달라는 요청문을 복사함. 쓰는 에이전트에게 붙여 넣으면 됨');
+    box.createSpan({ cls: 'wt-broken-k', text: 'Record broken' });
+    box.createSpan({ cls: 'wt-broken-v', text: [lost ? `lost links ${lost}` : '', changed ? `links to re-read ${changed}` : '', noIntent ? `paragraphs without intent ${noIntent}` : ''].filter(Boolean).join(' · ') });
+    const b = box.createEl('button', { cls: 'wt-ok', text: 'Copy request' });
+    setTooltip(b, 'Copies a request to fix this note\'s record. Paste it to the writing agent.');
     b.onClickEvent(async () => {
-      const req = [`이 노트의 기록을 본문에 맞게 고쳐 줘(글은 고치지 않음): ${file.path}`,
-        `- 빠진 것 보기: node wt.js gaps "${file.path}" --all`,
-        lost ? `- 문장이 사라진 연결 ${lost}개: 지금 본문에서 같은 뜻의 문장을 찾아 wt.js links --set으로 다시 기록하고, 없으면 지움` : '',
-        changed ? `- 다시 읽을 연결 ${changed}개: 바뀐 문장과 그 연결이 여전히 맞는지 읽고, 맞으면 다시 기록하고 틀리면 고침` : '',
-        noIntent ? `- 의도 없는 문단 ${noIntent}개: wt.js paras로 문단을 보고 wt.js intent --set으로 의도를 기록` : ''].filter(Boolean).join('\n');
-      try { await navigator.clipboard.writeText(req); new Notice('요청문을 복사함'); } catch (e) { new Notice('복사하지 못함'); }
+      const req = [`Update this note's record to match its text (do not edit the text): ${file.path}`,
+        `- See what is missing: node wt.js gaps "${file.path}" --all`,
+        lost ? `- ${lost} links whose sentence is gone: find the sentence with the same meaning in the current text and record it again with wt.js links --set; delete the link if there is none` : '',
+        changed ? `- ${changed} links to re-read: check that each changed sentence and its link still hold; record again if so, fix if not` : '',
+        noIntent ? `- ${noIntent} paragraphs without intent: read them with wt.js paras and record intents with wt.js intent --set` : ''].filter(Boolean).join('\n');
+      try { await navigator.clipboard.writeText(req); new Notice('Request copied'); } catch (e) { new Notice('Could not copy'); }
     });
   }
 
-  // 문서 지도 (2026-12-01 레이아웃): one row per paragraph, named by its recorded intent (else its first words),
+  // Document map (2026-12-01 layout): one row per paragraph, named by its recorded intent (else its first words),
   // grouped under the ## sections, which fold (the section of the current sentence opens by itself). A dot gives
   // the paragraph's role; a red dot marks a claim without what its kind needs. Arcs join paragraphs whose sentences
   // are linked: faint by default, the current paragraph's in red, a hovered row's in black; an arc to a folded
@@ -1693,7 +1711,7 @@ class TrackerView extends ItemView {
     const L = linkIntents(g.paras, this.last.rec, null);
     const lines = (this.last.text || '').split('\n');
     // the ## section each paragraph is under
-    const secAt = []; let sec = '머리';
+    const secAt = []; let sec = '(top)';
     for (let i = 0; i < lines.length; i++) { const h = /^##\s+(.*)$/.exec(lines[i]); if (h) sec = plain(h[1]); secAt[i] = sec; }
     const refRows = [];
     const sentsOf = new Map(); for (const q of g.sents) { if (!sentsOf.has(q.para)) sentsOf.set(q.para, []); sentsOf.get(q.para).push(q); }
@@ -1702,10 +1720,10 @@ class TrackerView extends ItemView {
       const qs = sentsOf.get(p.idx) || []; if (!qs.length) continue;
       if (qs.every((q) => isRefSent(q))) { for (const q of qs) refRows.push({ line: q.line, from: q.from, text: q.text }); continue; }
       const x = L.byPara.get(p.idx);
-      nodes.push({ p, qs, sec: secAt[p.start] || '머리', role: x ? x.role : '', label: x && x.intent ? x.intent : unmarkStr(p.show || qs[0].text) });
+      nodes.push({ p, qs, sec: secAt[p.start] || '(top)', role: x ? x.role : '', label: x && x.intent ? x.intent : unmarkStr(p.show || qs[0].text) });
     }
     // weak claims (by kind) -> their paragraphs
-    // and, per paragraph, its claims and how many reach evidence (근거·예시) down the proof chain (주장 커버리지)
+    // and, per paragraph, its claims and how many reach evidence (evidence or example) down the proof chain (claim coverage)
     const weak = new Set(), claimsIn = new Map();
     try { const key = (i) => '#' + i; for (const r of claimReport(g.sents, g.paras, this.last.rec, g.edges, (i) => proofTree(key(i), (k) => supportersIn(g.edges, Number(k.slice(1))).map((y) => ({ key: key(y.j), type: y.type }))), g.ext)) {
       if (r.st.state === '부족') weak.add(r.q.para);
@@ -1721,10 +1739,10 @@ class TrackerView extends ItemView {
     const curSec = curPara != null ? (nodes.find((n) => n.p.idx === curPara) || {}).sec : null;
     const isOpen = (name) => (this.mapSecOpen.has(name) ? this.mapSecOpen.get(name) : name === curSec || secs.length <= 3);
     const citeTodo = new Map(); for (const c of g.cites || []) if (citeState(c)) { const pi = g.sents[c.s] && g.sents[c.s].para; if (pi != null) citeTodo.set(pi, (citeTodo.get(pi) || 0) + 1); }
-    el.createDiv({ cls: 'wt-mode', text: `문단 ${nodes.length} · 연결 ${links.length} (${g.recorded ? '기록' : '추정'}) · 받침 부족 ${weak.size}${citeTodo.size ? ' · 다시 볼 인용 ' + [...citeTodo.values()].reduce((a, b) => a + b, 0) : ''} · 빨간 선: 현재 문단의 연결` });
+    el.createDiv({ cls: 'wt-mode', text: `paragraphs ${nodes.length} · links ${links.length} (${g.recorded ? 'recorded' : 'guessed'}) · unsupported ${weak.size}${citeTodo.size ? ' · citations to recheck ' + [...citeTodo.values()].reduce((a, b) => a + b, 0) : ''} · red: links of the current paragraph` });
     const legend = el.createDiv({ cls: 'wt-map-legend' });
-    for (const r of ['문제', '주장', '근거', '방법', '계획', '정리']) { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-' + r }); it.createSpan({ text: r }); }
-    { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-weak' }); it.createSpan({ text: '받침 부족' }); }
+    for (const r of ['문제', '주장', '근거', '방법', '계획', '정리']) { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-' + r }); it.createSpan({ text: enLabel(r) }); }
+    { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-weak' }); it.createSpan({ text: 'unsupported' }); }
     const wrap = el.createDiv({ cls: 'wt-arcmap' });
     const H = this.wide ? 26 : 24, HH = H + 4, W = this.wide ? 90 : 60;
     const rows = wrap.createDiv({ cls: 'wt-arc-rows', attr: { style: `padding-left:${W}px` } });
@@ -1736,8 +1754,8 @@ class TrackerView extends ItemView {
       hd.createSpan({ cls: 'wt-map-caret', text: open ? '▾' : '▸' });
       hd.createSpan({ cls: 'wt-map-secname', text: sc.name });
       const cc = sc.nodes.map((x) => claimsIn.get(x.p.idx)).filter(Boolean), cn = cc.reduce((a, c) => a + c.n, 0), cr = cc.reduce((a, c) => a + c.reach, 0);
-      const cnt = hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${cn ? ' · 근거 ' + cr + '/' + cn : ''}${nw ? ' · 부족 ' + nw : ''}` });
-      if (cn) setTooltip(cnt, `문단 ${n} · 주장 ${cn} 중 ${cr}개가 증명 사슬로 근거·예시까지 닿음${nw ? ' · 받침 부족 ' + nw : ''}`);
+      const cnt = hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${cn ? ' · evidence ' + cr + '/' + cn : ''}${nw ? ' · unsupported ' + nw : ''}` });
+      if (cn) setTooltip(cnt, `${n} paragraphs · ${cr} of ${cn} claims reach evidence or an example down the proof chain${nw ? ' · unsupported ' + nw : ''}`);
       hd.onClickEvent(() => { this.mapSecOpen.set(sc.name, !open); this.render(); });
       const headY = top + HH / 2; top += HH;
       if (!open) { for (const x of sc.nodes) y.set(x.p.idx, headY); continue; }
@@ -1745,9 +1763,9 @@ class TrackerView extends ItemView {
         const r = rows.createDiv({ cls: 'wt-arc-row wt-map-row' + (x.p.idx === curPara ? ' is-current' : ''), attr: { style: `height:${H}px;line-height:${H}px` } });
         r.createSpan({ cls: 'wt-map-dot is-' + (weak.has(x.p.idx) ? 'weak' : x.role || 'none') });
         r.createSpan({ cls: 'wt-map-label', text: x.label });
-        if (citeTodo.has(x.p.idx)) r.createSpan({ cls: 'wt-map-cite', text: `인용 ${citeTodo.get(x.p.idx)}` });
+        if (citeTodo.has(x.p.idx)) r.createSpan({ cls: 'wt-map-cite', text: `citations ${citeTodo.get(x.p.idx)}` });
         if (x.qs.length > 1) r.createSpan({ cls: 'wt-map-n', text: String(x.qs.length) });
-        setTooltip(r, `L${x.p.start + 1}${x.role ? ' · ' + x.role : ''}${weak.has(x.p.idx) ? ' · 받침 부족' : ''}\n${unmarkStr(x.p.show || '').slice(0, 300)}`);
+        setTooltip(r, `L${x.p.start + 1}${x.role ? ' · ' + enLabel(x.role) : ''}${weak.has(x.p.idx) ? ' · unsupported' : ''}\n${unmarkStr(x.p.show || '').slice(0, 300)}`);
         r.onClickEvent(() => this.plugin.jump(file, x.qs[0].line, false, x.qs[0].from));
         y.set(x.p.idx, top + H / 2); top += H; rowEls.set(x.p.idx, r);
       }
@@ -1770,17 +1788,17 @@ class TrackerView extends ItemView {
       r.addEventListener('mouseenter', () => { for (const p of paths) p.el.toggleClass('is-hover', p.a.u === i || p.a.v === i); });
       r.addEventListener('mouseleave', () => { for (const p of paths) p.el.removeClass('is-hover'); });
     }
-    // the reference list and skipped sections (검토 메모, track_skip): folded groups under the map
+    // the reference list and skipped sections (review memos, track_skip): folded groups under the map
     const groups = new Map();
-    if (refRows.length) groups.set('참고문헌', refRows);
-    for (const k of g.sents.skipped || []) { const h = k.head || '건너뛴 절'; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(k); }
-    // 빈칸: what is still to be written or measured (wt.js slot), with its state
+    if (refRows.length) groups.set('References', refRows);
+    for (const k of g.sents.skipped || []) { const h = k.head || 'Skipped section'; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(k); }
+    // Slots: what is still to be written or measured (wt.js slot), with its state
     const holes = (g.slots || []).filter((z) => !z.fill);
-    // 기록 점검 (wt.js lint): records that cannot be right as written — loops, reversed answers, duplicates, links
-    // without a reason, 근거 links whose sentence has no source of its own
+    // Record check (wt.js lint): records that cannot be right as written — loops, reversed answers, duplicates, links
+    // without a reason, evidence links whose sentence has no source of its own
     const lint = (g.lint || []).filter((it) => g.sents[it.s[0]]);
-    if (lint.length) groups.set('기록 점검', lint.map((it) => { const q = g.sents[it.s[0]]; return { line: q.line, from: q.from, text: `[${LINT_NAME[it.rule]}] ${it.msg} — ${it.s.map((i) => 'L' + (g.sents[i].line + 1)).join(' · ')} ${q.text}` }; }));
-    if (holes.length) groups.set('빈칸', holes.map((z) => ({ line: Math.max(0, (Number(z.line) || 1) - 1), from: 0, text: `[${z.state || '미착수'}] ${z.desc || z.id}${z.source ? ' (' + z.source + ')' : ''}` })));
+    if (lint.length) groups.set('Record check', lint.map((it) => { const q = g.sents[it.s[0]]; return { line: q.line, from: q.from, text: `[${LINT_NAME[it.rule]}] ${it.msg} — ${it.s.map((i) => 'L' + (g.sents[i].line + 1)).join(' · ')} ${q.text}` }; }));
+    if (holes.length) groups.set('Slots', holes.map((z) => ({ line: Math.max(0, (Number(z.line) || 1) - 1), from: 0, text: `[${enLabel(z.state || '미착수')}] ${z.desc || z.id}${z.source ? ' (' + z.source + ')' : ''}` })));
     if (!this.mapOpen) this.mapOpen = new Set();
     for (const [h, list] of groups) {
       const box = el.createDiv({ cls: 'wt-fold' });
@@ -1788,7 +1806,7 @@ class TrackerView extends ItemView {
       const body = box.createDiv({ cls: 'wt-fold-body' });
       const draw = () => {
         const open = this.mapOpen.has(h);
-        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === '빈칸' ? '개 (아직 쓰거나 재지 않은 곳)' : h === '기록 점검' ? '개 (기록이 맞는지 다시 볼 곳)' : '줄 (추적 안 함)'}`);
+        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === 'Slots' ? ' (not yet written or measured)' : h === 'Record check' ? ' (records to look at again)' : ' lines (not tracked)'}`);
         body.empty();
         if (!open) return;
         for (const q of list) { const r = body.createDiv({ cls: 'wt-arc-row wt-fold-row' }); r.setText(unmarkStr(q.text)); setTooltip(r, `L${q.line + 1}  ${q.text.slice(0, 300)}`); r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from || 0)); }
@@ -1817,15 +1835,16 @@ class ExportCheckModal extends Modal {
   constructor(app, plugin, file, items, pages, canAppendix) { super(app); this.plugin = plugin; this.file = file; this.items = items; this.pages = pages; this.canAppendix = canAppendix; this.appendix = false; }
   onOpen() {
     const { contentEl, titleEl } = this;
-    titleEl.setText('PDF 내보내기 전 점검');
+    titleEl.setText('Check before PDF export');
     contentEl.addClass('wt-export');
     const n = (g) => this.items.filter((x) => x.group === g).length;
-    contentEl.createDiv({ cls: 'wt-export-sum', text: this.items.length ? `깨짐 ${n('깨짐')} · 미완성 ${n('미완성')} · 확인 ${n('확인')}` : 'PDF에서 걸릴 것이 없음' });
-    const HELP = { 깨짐: 'PDF에서 틀리게 찍히는 것', 미완성: '아직 덜 쓴 것', 확인: '외부 전달본이면 다시 볼 것' };
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.items.length ? `Broken ${n('broken')} · Unfinished ${n('unfinished')} · Check ${n('check')}` : 'Nothing to fix for the PDF' });
+    const HELP = { broken: 'prints wrong in the PDF', unfinished: 'not written yet', check: 'look again for a shared copy' };
+    const NAME = { broken: 'Broken', unfinished: 'Unfinished', check: 'Check' };
     for (const g of EXPORT_GROUPS) {
       const xs = this.items.filter((x) => x.group === g); if (!xs.length) continue;
-      const sec = contentEl.createDiv({ cls: 'wt-export-group is-' + (g === '깨짐' ? 'broken' : g === '미완성' ? 'open' : 'check') });
-      sec.createDiv({ cls: 'wt-export-head', text: `${g} ${xs.length}` }).createSpan({ cls: 'wt-export-help', text: ' ' + HELP[g] });
+      const sec = contentEl.createDiv({ cls: 'wt-export-group is-' + (g === 'broken' ? 'broken' : g === 'unfinished' ? 'open' : 'check') });
+      sec.createDiv({ cls: 'wt-export-head', text: `${NAME[g]} ${xs.length}` }).createSpan({ cls: 'wt-export-help', text: ' ' + HELP[g] });
       for (const x of xs) {
         const row = sec.createDiv({ cls: 'wt-export-row' });
         row.createSpan({ cls: 'wt-export-line', text: 'L' + (x.line + 1) });
@@ -1834,25 +1853,25 @@ class ExportCheckModal extends Modal {
         row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
       }
     }
-    // 분량: pages per ## section, measured by laying the note out at the PDF export's page width
+    // Length: pages per ## section, measured by laying the note out at the PDF export's page width
     if (this.pages && this.pages.per.length) {
       const P = this.pages, sec = contentEl.createDiv({ cls: 'wt-export-group is-pages' });
-      sec.createDiv({ cls: 'wt-export-head', text: `분량 약 ${P.total.toFixed(1)}쪽` + (P.totalBudget ? ` / 목표 ${P.totalBudget}쪽` : '') })
-        .createSpan({ cls: 'wt-export-help', text: ' PDF 설정의 쪽 크기·여백·배율로 잰 값 (쪽 나눔 규칙은 빼고 잼)' });
+      sec.createDiv({ cls: 'wt-export-head', text: `Length about ${P.total.toFixed(1)} pages` + (P.totalBudget ? ` / target ${P.totalBudget}` : '') })
+        .createSpan({ cls: 'wt-export-help', text: ' measured with the PDF page size, margins and scale (page breaks not simulated)' });
       for (const x of P.per) {
         const row = sec.createDiv({ cls: 'wt-export-row' + (x.budget != null && x.pages > x.budget ? ' is-over' : '') });
-        row.createSpan({ cls: 'wt-export-line', text: x.pages.toFixed(1) + '쪽' });
-        row.createSpan({ cls: 'wt-export-kind', text: x.budget != null ? '목표 ' + x.budget : '' });
+        row.createSpan({ cls: 'wt-export-line', text: x.pages.toFixed(1) + ' p.' });
+        row.createSpan({ cls: 'wt-export-kind', text: x.budget != null ? 'target ' + x.budget : '' });
         row.createSpan({ cls: 'wt-export-msg', text: x.name });
         if (x.line != null) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
       }
     }
     // review copy: the PDF gets an appendix (claims and their support, gaps) from a temporary copy of the note
-    new Setting(contentEl).setName('검토용 표시 포함')
-      .setDesc(this.canAppendix ? '주장마다 상태와 받침이 있는 곳을 그 문장 옆 여백에, 빈칸은 그 줄 옆에 작게 적어 "(검토본)" PDF로 내보냄. 노트는 그대로임. 제출본에는 끄기.' : '연결 기록이 있는 노트에서만 쓸 수 있음.')
+    new Setting(contentEl).setName('Include review marks')
+      .setDesc(this.canAppendix ? 'Exports a "(review copy)" PDF with each claim\'s state and where its support is in the margin beside it, and each slot beside its line. The note is not changed. Turn off for a submitted copy.' : 'Only for notes with recorded links.')
       .addToggle((t) => t.setValue(false).setDisabled(!this.canAppendix).onChange((v) => { this.appendix = v; }));
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
-    const go = bar.createEl('button', { cls: 'mod-cta', text: 'PDF로 내보내기' });
+    const go = bar.createEl('button', { cls: 'mod-cta', text: 'Export to PDF' });
     go.onClickEvent(async () => {
       this.close();
       if (this.appendix) return this.plugin.exportReviewCopy(this.file);
@@ -1860,38 +1879,38 @@ class ExportCheckModal extends Modal {
       if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
       this.plugin.pdfExport(this.file);
     });
-    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+    bar.createEl('button', { text: 'Close' }).onClickEvent(() => this.close());
   }
   onClose() { this.contentEl.empty(); }
 }
 
-// PDF review comments of a note: each with its sentence (고침 when the sentence was rewritten since, 그대로 when not,
-// 문장 못 찾음 when it is gone); a row goes to the sentence.
+// PDF review comments of a note: each with its sentence (revised when the sentence was rewritten since, unchanged when
+// not, sentence not found when it is gone); a row goes to the sentence.
 class ReviewModal extends Modal {
   constructor(app, plugin, file, rows, title) { super(app); this.plugin = plugin; this.file = file; this.rows = rows; this.title = title; }
   onOpen() {
     const { contentEl, titleEl } = this;
-    titleEl.setText(this.title || 'PDF 검토 의견');
+    titleEl.setText(this.title || 'PDF review comments');
     contentEl.addClass('wt-export');
     const n = (f) => this.rows.filter(f).length;
-    contentEl.createDiv({ cls: 'wt-export-sum', text: this.rows.length ? `의견 ${this.rows.length} · 그대로 ${n((x) => x.q && !x.changed)} · 고침 ${n((x) => x.changed)} · 문장 못 찾음 ${n((x) => !x.q)}` : 'PDF에 검토 의견이 없음' });
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.rows.length ? `comments ${this.rows.length} · unchanged ${n((x) => x.q && !x.changed)} · revised ${n((x) => x.changed)} · sentence not found ${n((x) => !x.q)}` : 'No review comments in the PDF' });
     for (const x of this.rows) {
       const row = contentEl.createDiv({ cls: 'wt-export-row wt-review' + (x.changed ? ' is-fixed' : '') });
       row.createSpan({ cls: 'wt-export-line', text: x.q ? 'L' + (x.q.line + 1) : '—' });
-      row.createSpan({ cls: 'wt-export-kind', text: x.changed ? '고침' : x.q ? '그대로' : '못 찾음' });
+      row.createSpan({ cls: 'wt-export-kind', text: x.changed ? 'revised' : x.q ? 'unchanged' : 'not found' });
       const body = row.createDiv({ cls: 'wt-export-msg' });
-      body.createDiv({ text: `${x.r.id} · ${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
+      body.createDiv({ text: `${x.r.id} · p. ${x.r.page} ${enLabel(x.r.type)}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
       if (x.r.quote) body.createDiv({ cls: 'wt-why', text: '“' + x.r.quote + '”' });
       if (x.q) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.q.line, false, x.q.from); });
     }
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
-    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+    bar.createEl('button', { text: 'Close' }).onClickEvent(() => this.close());
   }
   onClose() { this.contentEl.empty(); }
 }
 
 class PaperSuggest extends SuggestModal {
-  constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('논문 고르기'); }
+  constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('Choose a paper'); }
   getSuggestions(q) { return this.plugin.papers().filter((x) => (x.name + x.main).toLowerCase().includes(q.toLowerCase())); }
   renderSuggestion(x, el) { el.createDiv({ text: x.name }); el.createDiv({ cls: 'wt-sub', text: x.main }); }
   onChooseSuggestion(x) { this.plugin.openPaper(x.main); }
@@ -1900,7 +1919,7 @@ class PaperSuggest extends SuggestModal {
 class PaperView extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; this.main = null; this.file = null; this.cur = null; }
   getViewType() { return PAPER_VIEW; }
-  getDisplayText() { return this.file ? px().basename(this.file) : '논문'; }
+  getDisplayText() { return this.file ? px().basename(this.file) : 'Paper'; }
   getIcon() { return 'file-text'; }
   getState() { return { main: this.main, file: this.file }; }
   async setState(st, res) { this.main = st.main; this.file = st.file || st.main; this.cur = null; this.watch(); this.render(); return super.setState(st, res); }
@@ -1912,8 +1931,8 @@ class PaperView extends ItemView {
   graph() { return this.plugin.paperGraph(this.file); }
   render() {
     const el = this.contentEl; el.empty(); el.addClass('wt'); el.addClass('wt-paper');
-    if (!this.file) { el.createDiv({ cls: 'wt-empty', text: '명령 "Open paper"로 논문을 고름' }); return; }
-    let g; try { g = this.graph(); } catch (e) { el.createDiv({ cls: 'wt-empty', text: '읽지 못함: ' + e.message }); return; }
+    if (!this.file) { el.createDiv({ cls: 'wt-empty', text: 'Choose a paper with the command "Open paper"' }); return; }
+    let g; try { g = this.graph(); } catch (e) { el.createDiv({ cls: 'wt-empty', text: 'Could not read: ' + e.message }); return; }
     this.g = g;
     // toolbar: files of the paper, compile, PDF
     const bar = el.createDiv({ cls: 'wt-top' });
@@ -1922,9 +1941,9 @@ class PaperView extends ItemView {
     let files = [this.main]; try { files = files.concat(texInputs(fsx().readFileSync(this.main, 'utf8')).map((f) => px().join(dir, f)).filter((f) => fsx().existsSync(f))); } catch (e) {}
     for (const f of files) { const o = sel.createEl('option', { text: px().relative(dir, f), value: f }); if (f === this.file) o.selected = true; }
     sel.onchange = () => this.leaf.setViewState({ type: PAPER_VIEW, state: { main: this.main, file: sel.value } });
-    const cb = bar.createEl('button', { cls: 'wt-ok', text: '컴파일' }); cb.onclick = () => this.plugin.compile(this.main, cb);
+    const cb = bar.createEl('button', { cls: 'wt-ok', text: 'Compile' }); cb.onclick = () => this.plugin.compile(this.main, cb);
     const pb = bar.createEl('button', { cls: 'wt-ok', text: 'PDF' }); pb.onclick = () => this.plugin.openPdf(this.main, true);
-    el.createDiv({ cls: 'wt-mode', text: `문장 ${g.sents.length} · 기록된 연결 ${g.edges.length}${g.ext.length ? ' · 다른 노트 ' + g.ext.length : ''}${g.lost ? ' · 사라진 연결 ' + g.lost : ''}${g.edges.length || g.ext.length ? '' : ' · 기록 없음(쓰는 에이전트가 wt.js links로 남김)'}` });
+    el.createDiv({ cls: 'wt-mode', text: `sentences ${g.sents.length} · recorded links ${g.edges.length}${g.ext.length ? ' · other notes ' + g.ext.length : ''}${g.lost ? ' · lost links ' + g.lost : ''}${g.edges.length || g.ext.length ? '' : ' · no record (the writing agent adds links with wt.js links)'}` });
     this.box = el.createDiv({ cls: 'wt-paper-cur' });
     // source: each line, sentences as spans (a sentence over several lines has one span per line)
     const src = el.createDiv({ cls: 'wt-paper-src' }), lines = g.text.split('\n');
@@ -1950,7 +1969,7 @@ class PaperView extends ItemView {
       if (!L.length) body.setText(' ');
     });
     if (this.cur != null && this.cur < g.sents.length) this.mark(this.cur);
-    else this.box.createDiv({ cls: 'wt-empty', text: '문장을 누르면 이어진 문장이 보임' });
+    else this.box.createDiv({ cls: 'wt-empty', text: 'Click a sentence to see its links' });
   }
   // draw sentence i as current, with its links (called by plugin.paperSelect)
   mark(i) {
@@ -1973,13 +1992,13 @@ class PaperView extends ItemView {
     }
     // the box above the source: this sentence and its links, other notes included
     const q = g.sents[i], box = this.box; box.empty();
-    const hb = box.createDiv({ cls: 'wt-block' }); hb.createDiv({ cls: 'wt-head', text: '현재 문장' });
+    const hb = box.createDiv({ cls: 'wt-block' }); hb.createDiv({ cls: 'wt-head', text: 'Current sentence' });
     if (q.head) hb.createDiv({ cls: 'wt-place', text: q.head });
     hb.createDiv({ cls: 'wt-quote', text: q.text.slice(0, 400) });
     const L = linkIntents(g.paras, g.rec, null).byPara.get(q.para);
-    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
+    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: 'Paragraph intent' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
     if (links.list.length || links.notes.length) {
-      const lb = box.createDiv({ cls: 'wt-block' }); lb.createDiv({ cls: 'wt-head', text: `이어진 문장 ${links.list.length + links.notes.length}` });
+      const lb = box.createDiv({ cls: 'wt-block' }); lb.createDiv({ cls: 'wt-head', text: `Linked sentences ${links.list.length + links.notes.length}` });
       this.plugin.linkRows(lb, this.main, this.file, i, links, true);
     }
   }
@@ -2024,8 +2043,8 @@ class PdfView extends ItemView {
   }
   async render() {
     const el = this.contentEl; el.empty(); el.addClass('wt-pdf');
-    if (!this.pdf || !fsx().existsSync(this.pdf)) { el.createDiv({ cls: 'wt-empty', text: this.note ? 'PDF가 없음: 노트를 다시 내보낸 뒤 열기' : 'PDF가 없음: 먼저 컴파일' }); return; }
-    // no toolbar: pinch to zoom, click a sentence for its links (shown in the 추적 panel)
+    if (!this.pdf || !fsx().existsSync(this.pdf)) { el.createDiv({ cls: 'wt-empty', text: this.note ? 'No PDF: export the note again, then open it' : 'No PDF: compile first' }); return; }
+    // no toolbar: pinch to zoom, click a sentence for its links (shown in the tracker panel)
     this.zbar = null;
     const pdfjs = await loadPdfJs();
     this.doc = await pdfjs.getDocument({ data: new Uint8Array(fsx().readFileSync(this.pdf)) }).promise;
@@ -2104,7 +2123,7 @@ class PdfView extends ItemView {
     const sents = this.plugin.graph(this.note, text).sents; this.sents.set(this.note, sents);
     let from = 0;
     for (const q of sents) {
-      // a caption's own prefix (`표:`, `Figure:`) prints as the theme's label (`Tab. 1.`), so it is left out
+      // a caption's own prefix (`표:` (table), `Figure:`) prints as the theme's label (`Tab. 1.`), so it is left out
       const t = normLetters(plain(q.text).replace(/^(표|그림|Table|Figure|Tab\.|Fig\.)\s*[:：]\s*/, '')); if (t.length < 8) continue;
       let at = this.norm.indexOf(t.slice(0, 40), Math.max(0, from - 2000)), off = 0;
       if (at < 0) { at = this.norm.indexOf(t.slice(0, 40)); }
@@ -2144,17 +2163,17 @@ class PdfView extends ItemView {
         if (best) return pick(best[0]);
       }
     }
-    if (this.note) { new Notice('이 자리는 노트 문장과 맞추지 못함'); return; }
+    if (this.note) { new Notice('Could not match this place to a sentence of the note'); return; }
     const st = await this.synctexAt(n, x, y);
     if (st) return pick(st);
     const cap = this.captionNear(n, x, y);
     if (cap) return pick(cap);
-    new Notice('이 자리는 원고 문장과 맞추지 못함');
+    new Notice('Could not match this place to a sentence of the paper');
   }
   // review comments in the PDF (sticky notes, highlights, underlines, strike-outs, text boxes), each with the
   // sentence it sits on: the sentence holding most of the marked text, or for a note pinned to a point, the nearest text
   async readReviews() {
-    const out = [], kinds = { Text: '메모', FreeText: '글상자', Highlight: '강조', Underline: '밑줄', StrikeOut: '취소선', Squiggly: '물결' };
+    const out = [], kinds = { Text: '메모', FreeText: '글상자', Highlight: '강조', Underline: '밑줄', StrikeOut: '취소선', Squiggly: '물결' };  // stored type keys (shown in English via LABEL)
     const keyAt = (it) => { const at = it.n0 + Math.floor((it.n1 - it.n0) / 2); let best = null; for (const [k, r] of this.ranges) if (r.sp === 'l' && at >= r.a && at < r.b && (!best || r.a > best[1])) best = [k, r.a]; return best ? best[0] : null; };
     for (const b of this.boxes || []) {
       let anns = []; try { anns = await b.page.getAnnotations(); } catch (e) { continue; }
@@ -2258,9 +2277,9 @@ class TrackerSettings extends PluginSettingTab {
   display() {
     const el = this.containerEl; el.empty();
     const p = this.plugin;
-    new Setting(el).setName('항상 표시').setDesc('오른쪽 사이드바에 추적 탭을 늘 둠. 닫혀도 다시 만듦').addToggle((t) => t.setValue(p.data.autoOpen).onChange(async (v) => { p.data.autoOpen = v; await p.saveData(p.data); }));
-    new Setting(el).setName('PDF 내보내기 전에 점검').setDesc('Obsidian의 PDF로 내보내기를 누르면 점검 창(깨짐·미완성·확인, 분량, 검토용 부록)이 먼저 뜸. 창에서 바로 내보낼 수 있음').addToggle((t) => t.setValue(p.data.checkOnExport).onChange(async (v) => { p.data.checkOnExport = v; await p.saveData(p.data); }));
-    new Setting(el).setName('문장 연결 표시').setDesc('편집 화면에서 커서를 둔 문장과 이어진 문장에 밑줄과 관계 이름을 붙임').addToggle((t) => t.setValue(p.data.sentOn).onChange(async (v) => { p.data.sentOn = v; await p.saveData(p.data); p.redraw(); }));
+    new Setting(el).setName('Always show').setDesc('Keep the tracker tab in the right sidebar; it is reopened if closed.').addToggle((t) => t.setValue(p.data.autoOpen).onChange(async (v) => { p.data.autoOpen = v; await p.saveData(p.data); }));
+    new Setting(el).setName('Check before PDF export').setDesc('Obsidian\'s Export to PDF first opens a check window (broken, unfinished, check, length, review marks). You can export from that window.').addToggle((t) => t.setValue(p.data.checkOnExport).onChange(async (v) => { p.data.checkOnExport = v; await p.saveData(p.data); }));
+    new Setting(el).setName('Show sentence links').setDesc('In the editor, underline the sentences linked to the one under the cursor and label them with the relation.').addToggle((t) => t.setValue(p.data.sentOn).onChange(async (v) => { p.data.sentOn = v; await p.saveData(p.data); p.redraw(); }));
   }
 }
 
@@ -2373,7 +2392,7 @@ module.exports = class WritingTracker extends Plugin {
     let pdf = this.data.notePdf[file.path];
     if (choose || !pdf || !fsx().existsSync(pdf)) {
       const { remote } = require('electron');
-      const r = await remote.dialog.showOpenDialog({ title: '이 노트에서 내보낸 PDF', defaultPath: pdf || px().join(require('os').homedir(), 'Downloads', file.basename + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
+      const r = await remote.dialog.showOpenDialog({ title: 'PDF exported from this note', defaultPath: pdf || px().join(require('os').homedir(), 'Downloads', file.basename + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
       if (r.canceled || !r.filePaths.length) return;
       pdf = r.filePaths[0]; this.data.notePdf[file.path] = pdf; await this.saveData(this.data);
     }
@@ -2402,8 +2421,8 @@ module.exports = class WritingTracker extends Plugin {
       added++;
     }
     if (added) { const fs = require('fs'), p = this.recFile(file.path); fs.mkdirSync(require('path').dirname(p), { recursive: true }); rec.updated = new Date().toISOString().slice(0, 16); fs.writeFileSync(p, JSON.stringify(rec, null, 1) + '\n'); this.graphs.delete(file.path); }
-    new Notice(`PDF 검토 의견 ${found.length}개 중 새 의견 ${added}개를 기록함`);
-    this.showReviews(file, `PDF 검토 의견 (새 의견 ${added})`);
+    new Notice(`Recorded ${added} new of ${found.length} PDF review comments`);
+    this.showReviews(file, `PDF review comments (${added} new)`);
   }
   async showReviews(file, title) {
     const text = await this.app.vault.cachedRead(file), sents = this.graph(file.path, text).sents;
@@ -2438,7 +2457,7 @@ module.exports = class WritingTracker extends Plugin {
     try { (this.origPrintToPdf || view.printToPdf).call(view); } finally { this.bypassExport = false; }
   }
 
-  // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
+  // Check before export: the note's text checks plus, for a recorded note, its claims without what their kind needs
   async exportCheck(file) {
     const text = await this.app.vault.cachedRead(file);
     let rec = null; try { rec = JSON.parse(require('fs').readFileSync(this.recFile(file.path), 'utf8')); } catch (e) {}
@@ -2447,14 +2466,14 @@ module.exports = class WritingTracker extends Plugin {
       const g = this.graph(file.path, text);
       if (g.recorded) {
         const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type })));
-        for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
+        for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: 'check', kind: 'claim', msg: `unsupported (${enLabel(r.kind)}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
       }
     } catch (e) { console.error('writing-tracker: export check claims', e); }
     let pages = null;
     try {
       pages = await this.measureSections(file, text);
-      for (const x of pages.per) if (x.budget != null && x.pages > x.budget) items.push({ line: x.line || 0, group: '확인', kind: '분량', msg: `${x.name}: 약 ${x.pages.toFixed(1)}쪽, 목표 ${x.budget}쪽을 넘음` });
-      if (pages.totalBudget && pages.total > pages.totalBudget) items.push({ line: 0, group: '확인', kind: '분량', msg: `전체 약 ${pages.total.toFixed(1)}쪽, 목표 ${pages.totalBudget}쪽을 넘음` });
+      for (const x of pages.per) if (x.budget != null && x.pages > x.budget) items.push({ line: x.line || 0, group: 'check', kind: 'length', msg: `${x.name}: about ${x.pages.toFixed(1)} pages, over the target of ${x.budget}` });
+      if (pages.totalBudget && pages.total > pages.totalBudget) items.push({ line: 0, group: 'check', kind: 'length', msg: `whole note about ${pages.total.toFixed(1)} pages, over the target of ${pages.totalBudget}` });
     } catch (e) { console.error('writing-tracker: section pages', e); }
     items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
     let canAppendix = false; try { canAppendix = this.graph(file.path, text).recorded; } catch (e) {}
@@ -2479,10 +2498,10 @@ module.exports = class WritingTracker extends Plugin {
       const ev = (r.st.evidence || []).map((n) => g.sents[Number(String(n.key).slice(1))]).filter(Boolean);
       const heads = [...new Set(ev.map((z) => z.head).filter(Boolean))];
       let note;
-      if (r.st.state === '갖춤') note = ev.length ? `근거: ${heads.slice(0, 2).join(', ') || '이 절'}${heads.length > 2 ? ` 외 ${heads.length - 2}` : ''}` : r.st.note;
+      if (r.st.state === '갖춤') note = ev.length ? `evidence: ${heads.slice(0, 2).join(', ') || 'this section'}${heads.length > 2 ? ` +${heads.length - 2}` : ''}` : r.st.note;
       else note = r.st.note;
       const cls = r.st.state === '부족' ? 'wt-rv is-weak' : r.st.state === '예정' ? 'wt-rv is-planned' : 'wt-rv';
-      put(q.line, q.to, `<span class="${cls}"><b>${cid.get(q.i)} ${esc(r.st.state)}</b> · ${esc(note)}</span>`);
+      put(q.line, q.to, `<span class="${cls}"><b>${cid.get(q.i)} ${esc(enLabel(r.st.state))}</b> · ${esc(note)}</span>`);
     }
     // evidence sentences: which claims they hold up (the claims whose proof chain reaches them), so a reader can go from
     // the evidence back to the claim as well as from the claim to its evidence
@@ -2499,9 +2518,9 @@ module.exports = class WritingTracker extends Plugin {
     for (const [j, cs] of holds) {
       const q = g.sents[j]; if (q.kind !== 'text' || /^\s*\|/.test(lines[q.line] || '')) continue;
       const ids = cs.map((c) => cid.get(c.i)).filter(Boolean);
-      put(q.line, q.to, `<span class="wt-rv is-support"><b>↑ 받침</b> ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` 외 ${ids.length - 4}` : ''}</span>`);
+      put(q.line, q.to, `<span class="wt-rv is-support"><b>↑ supports</b> ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` +${ids.length - 4}` : ''}</span>`);
     }
-    for (const z of (rec && rec.slots) || []) if (!z.fill && z.line && lines[z.line - 1] != null) put(z.line - 1, lines[z.line - 1].length, `<span class="wt-rv is-slot"><b>빈칸</b> · ${esc(z.desc)}</span>`);
+    for (const z of (rec && rec.slots) || []) if (!z.fill && z.line && lines[z.line - 1] != null) put(z.line - 1, lines[z.line - 1].length, `<span class="wt-rv is-slot"><b>slot</b> · ${esc(z.desc)}</span>`);
     for (const [ln, xs] of at) {
       let L = lines[ln];
       for (const x of xs.sort((a, b) => b.ch - a.ch)) L = L.slice(0, x.ch) + x.html + L.slice(x.ch);
@@ -2544,7 +2563,7 @@ module.exports = class WritingTracker extends Plugin {
       const y = new Map(ns.map((n, k) => [n.p.idx, TOP + k * RH + RH / 2]));
       const H = TOP + ns.length * RH + 4;
       const parts = [];
-      if (first) parts.push(`<text x="0" y="9" font-size="8" fill="#8a7f7b">문서 지도 · 점: 문단 역할, 빨강: 받침 부족</text><text x="0" y="19" font-size="8" fill="#8a7f7b">호: 이 절 안의 연결 · ↔: 다른 절</text>`);
+      if (first) parts.push(`<text x="0" y="9" font-size="8" fill="#8a7f7b">Document map · dot: paragraph role, red: unsupported</text><text x="0" y="19" font-size="8" fill="#8a7f7b">arcs: links in this section · ↔: other sections</text>`);
       for (const [u, v] of links) {
         if (!y.has(u) || !y.has(v)) continue;
         const ya = y.get(u), yb = y.get(v), d = Math.min(AX - 6, 6 + Math.sqrt(Math.abs(yb - ya)) * 2.4);
@@ -2563,14 +2582,14 @@ module.exports = class WritingTracker extends Plugin {
     return out;
   }
 
-  // Export the note with the margin notes: a temporary copy beside it ("<name> (검토본)"), exported with Obsidian's own
+  // Export the note with the margin notes: a temporary copy beside it ("<name> (review copy)"), exported with Obsidian's own
   // Export to PDF, then removed once the export is done or cancelled; the note itself is never changed.
   async exportReviewCopy(file) {
     const text = await this.app.vault.read(file);
     const marked = this.reviewMarked(file, text, await this.readRec(file));
-    if (!marked) { new Notice('연결 기록이 없어 검토용 표시를 만들 수 없음'); return; }
+    if (!marked) { new Notice('No recorded links, so no review marks can be made'); return; }
     const dir = file.parent && file.parent.path !== '/' ? file.parent.path + '/' : '';
-    const path = dir + file.basename + ' (검토본).md';
+    const path = dir + file.basename + ' (review copy).md';
     const old = this.app.vault.getAbstractFileByPath(path); if (old) await this.app.vault.delete(old);
     const tmp = await this.app.vault.create(path, marked);
     // the copy's own cssclass makes room in the right margin for the notes (official frontmatter API, copy only)
@@ -2639,7 +2658,7 @@ module.exports = class WritingTracker extends Plugin {
       const heads = [...el.querySelectorAll('h2')].map((h) => ({ name: h.textContent.trim(), y: h.getBoundingClientRect().top - top0 }));
       const srcHeads = []; body.split('\n').forEach((l, k) => { if (/^##\s/.test(l)) srcHeads.push(k + skip); });
       const per = [];
-      if (heads.length && heads[0].y > 40) per.push({ name: '(첫 절 앞)', pages: heads[0].y / setup.height, budget: null, line: skip });
+      if (heads.length && heads[0].y > 40) per.push({ name: '(before the first section)', pages: heads[0].y / setup.height, budget: null, line: skip });
       heads.forEach((h, i) => {
         const end = i + 1 < heads.length ? heads[i + 1].y : H, key = (/^(\d+)/.exec(h.name) || [])[1];
         const lim = key != null && budget[key] != null ? Number(budget[key]) : null;
@@ -2740,15 +2759,15 @@ module.exports = class WritingTracker extends Plugin {
     this.app.workspace.revealLeaf(leaf);
   }
   compile(main, btn) {
-    if (btn) { btn.setText('컴파일 중…'); btn.disabled = true; }
+    if (btn) { btn.setText('Compiling…'); btn.disabled = true; }
     require('child_process').execFile('latexmk', ['-pdf', '-interaction=nonstopmode', '-synctex=1', px().basename(main)], { cwd: px().dirname(main), env: TEX_ENV(), maxBuffer: 64 << 20, timeout: 300000 }, (err) => {
-      if (btn) { btn.setText('컴파일'); btn.disabled = false; }
+      if (btn) { btn.setText('Compile'); btn.disabled = false; }
       if (err) {
         let log = ''; try { log = fsx().readFileSync(main.replace(/\.tex$/, '.log'), 'utf8'); } catch (e) {}
         const errs = log.split('\n').filter((l) => l.startsWith('! ')).slice(0, 5).join('\n');
-        new Notice('컴파일 실패\n' + (errs || String(err.message).slice(0, 200)), 10000); return;
+        new Notice('Compile failed\n' + (errs || String(err.message).slice(0, 200)), 10000); return;
       }
-      new Notice('컴파일 끝');
+      new Notice('Compile done');
       for (const l of this.app.workspace.getLeavesOfType(PDF_VIEW)) if (l.view.pdf === this.pdfOf(main)) l.view.render();
     });
   }
@@ -2806,10 +2825,10 @@ module.exports = class WritingTracker extends Plugin {
     }
     return out.concat(plannedSupporters(g.planned || [], i, g.me));
   }
-  // 증명 사슬, one step at a time (2026-12-01 user: 문장을 다 적으니 보기 어려움 → 눌러서 따라가기).
+  // Proof chain, one step at a time (2026-12-01 user: listing every sentence was hard to read → click to follow).
   // Head: the trail from where the walk started (click a step to go back) and the verdict. Below: only the sentences
   // that directly support the current one, grouped by relation, each named by its recorded reason (full sentence on
-  // hover); ● marks a branch that reaches evidence (근거·예시 or a cited sentence). A click steps down: the editor goes
+  // hover); ● marks a branch that reaches evidence (evidence, an example or a cited sentence). A click steps down: the editor goes
   // to that sentence and it becomes the current one.
   proofBlock(parent, tree, root, textOf, onPick, en) {
     if (!tree.length) return;
@@ -2832,8 +2851,8 @@ module.exports = class WritingTracker extends Plugin {
     const direct = kids(root);
     const b = parent.createDiv({ cls: 'wt-block wt-proof' });
     const head = b.createDiv({ cls: 'wt-head wt-proof-head' });
-    head.createSpan({ text: '증명 사슬' });
-    head.createSpan({ cls: 'wt-proof-state is-' + ({ 증명됨: 'ok', '인용 근거': 'cite', '근거 예정': 'plan' }[st.state] || 'none'), text: st.state });
+    head.createSpan({ text: 'Proof chain' });
+    head.createSpan({ cls: 'wt-proof-state is-' + ({ 증명됨: 'ok', '인용 근거': 'cite', '근거 예정': 'plan' }[st.state] || 'none'), text: enLabel(st.state) });
     const byType = new Map();
     for (const n of direct) { const t = name(n.type); if (!byType.has(t)) byType.set(t, []); byType.get(t).push(n); }
     head.createSpan({ cls: 'wt-proof-count', text: [...byType].map(([t, l]) => `${t} ${l.length}`).join(' · ') });
@@ -2846,7 +2865,7 @@ module.exports = class WritingTracker extends Plugin {
         if (k < trail.length - 1) c.onclick = () => onPick(x.key);
       });
     }
-    const ORDER = ['근거', '예시', '이유', '응답', '부연', '바탕', 'evidence', 'example', 'reason', 'answers', 'elaborates', 'detail'];
+    const ORDER = ['evidence', 'example', 'reason', 'answers', 'elaborates', 'detail'];
     const groups = [...byType].sort((p, q) => { const i = ORDER.indexOf(p[0]), j = ORDER.indexOf(q[0]); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
     for (const [t, list] of groups) {
       const g = b.createDiv({ cls: 'wt-proof-group' });
@@ -2856,9 +2875,9 @@ module.exports = class WritingTracker extends Plugin {
         const info = n.planned ? { text: (n.info ? n.info.desc : n.key.slice(5)), line: null } : tx(n.key);
         const r = g.createDiv({ cls: 'wt-proof-step' + (n.planned ? ' is-slot' : '') + (reach.get(n.key) ? ' is-reach' : '') });
         r.createSpan({ cls: 'wt-proof-dot', text: n.planned ? '◌' : reach.get(n.key) ? '●' : '○' });
-        const label = n.planned ? '빈칸 · ' + short(info.text, 30) : (n.why ? short(n.why, 40) : short(info.text, 40));
+        const label = n.planned ? 'slot · ' + short(info.text, 30) : (n.why ? short(n.why, 40) : short(info.text, 40));
         r.createSpan({ cls: 'wt-proof-label', text: label });
-        if (cited(n)) r.createSpan({ cls: 'wt-proof-cite', text: '인용' });
+        if (cited(n)) r.createSpan({ cls: 'wt-proof-cite', text: 'cited' });
         const more = kids(n.key).length;
         const meta = [info.line != null ? 'L' + (info.line + 1) : '', more ? `› ${more}` : ''].filter(Boolean).join('  ');
         if (meta) r.createSpan({ cls: 'wt-proof-meta', text: meta });
@@ -2867,11 +2886,11 @@ module.exports = class WritingTracker extends Plugin {
       }
     }
   }
-  // 근거 없는 주장: claims of the paper (all its files) or of a note with no support
+  // Claims without support: claims of the paper (all its files) or of a note with no support
   unprovedBlock(parent, list, onPick) {
     if (!list.length) return;
     const b = parent.createDiv({ cls: 'wt-block' });
-    const d = b.createEl('details'); d.createEl('summary', { cls: 'wt-head', text: `받침 부족한 주장 ${list.length}` });
+    const d = b.createEl('details'); d.createEl('summary', { cls: 'wt-head', text: `Unsupported claims ${list.length}` });
     for (const x of list) { const r = d.createDiv({ cls: 'wt-row' }); const body = r.createDiv({ cls: 'wt-rel-body' }); if (x.place) body.createDiv({ cls: 'wt-rel-src', text: x.place }); body.createDiv({ cls: 'wt-line', text: x.text.slice(0, 150) }); if (x.note) body.createDiv({ cls: 'wt-why', text: x.note }); r.onclick = () => onPick(x.key); }
   }
   paperFiles(main) { const dir = px().dirname(main); let files = [main]; try { files = files.concat(texInputs(fsx().readFileSync(main, 'utf8')).map((f) => px().join(dir, f)).filter((f) => fsx().existsSync(f))); } catch (e) {} return files; }
@@ -2939,7 +2958,7 @@ module.exports = class WritingTracker extends Plugin {
   sideLeaf() { return this.app.workspace.getLeavesOfType(VIEW).find((l) => l.getRoot() === this.app.workspace.rightSplit); }
   wideLeaf() { return this.app.workspace.getLeavesOfType(VIEW).find((l) => l.getRoot() === this.app.workspace.rootSplit); }
 
-  // Keep one tracker tab in the right sidebar at all times (setting "항상 표시").
+  // Keep one tracker tab in the right sidebar at all times (setting "Always show").
   async ensureSide(reveal = false) {
     const sides = this.app.workspace.getLeavesOfType(VIEW).filter((l) => l.getRoot() === this.app.workspace.rightSplit);
     sides.slice(1).forEach((l) => l.detach());
@@ -2993,7 +3012,7 @@ module.exports = class WritingTracker extends Plugin {
         const dl = a.defs.get(r.id); if (dl == null) continue;
         const dt = (a.units.find((u) => u.line === dl) || {}).text || '';
         if (store[r.id] == null) { store[r.id] = dt; dirty = true; continue; }
-        if (store[r.id] !== dt) for (const u of r.list) if (u.line !== dl) out.push({ id: r.id, unit: u, reason: `${r.id}의 정의 줄이 바뀜` });
+        if (store[r.id] !== dt) for (const u of r.list) if (u.line !== dl) out.push({ id: r.id, unit: u, reason: `definition line of ${r.id} changed` });
       }
       if (dirty) await this.saveData(this.data);
     } else {
@@ -3002,7 +3021,7 @@ module.exports = class WritingTracker extends Plugin {
         const src = this.app.vault.getAbstractFileByPath(r.id);
         if (!(src instanceof TFile)) continue;
         const base = acks[r.id] != null ? acks[r.id] : file.stat.mtime;
-        if (src.stat.mtime > base) for (const u of r.list) out.push({ id: r.id, unit: u, reason: `원천이 ${new Date(src.stat.mtime).toLocaleString()}에 바뀜` });
+        if (src.stat.mtime > base) for (const u of r.list) out.push({ id: r.id, unit: u, reason: `source changed ${new Date(src.stat.mtime).toLocaleString()}` });
       }
     }
     return out;
@@ -3027,19 +3046,19 @@ module.exports = class WritingTracker extends Plugin {
     const out = {}; let dirty = false;
     for (const f of a.findings) {
       const t = clean(f.unit.text);
-      if (store[f.id] == null) { store[f.id] = t; dirty = true; out[f.id] = '그대로'; }
-      else out[f.id] = store[f.id] === t ? '그대로' : '고침';
+      if (store[f.id] == null) { store[f.id] = t; dirty = true; out[f.id] = 'unchanged'; }
+      else out[f.id] = store[f.id] === t ? 'unchanged' : 'revised';
     }
     if (dirty) this.saveData(this.data);
     return out;
   }
   async exportGlossary(file, a) {
-    const rows = a.glossary.map((g) => `| ${g.term} | ${clean(g.unit.text).replace(/\|/g, '/').slice(0, 300)} | ${g.defined ? '' : '설명 없음'} |`);
-    const body = `# 용어 사전 — ${file.basename}\n\n| 용어 | 처음 나온 줄 | 비고 |\n| --- | --- | --- |\n${rows.join('\n')}\n`;
-    const path = `${file.parent ? file.parent.path + '/' : ''}${file.basename} — 용어 사전.md`;
+    const rows = a.glossary.map((g) => `| ${g.term} | ${clean(g.unit.text).replace(/\|/g, '/').slice(0, 300)} | ${g.defined ? '' : 'no explanation'} |`);
+    const body = `# Glossary — ${file.basename}\n\n| Term | First line | Note |\n| --- | --- | --- |\n${rows.join('\n')}\n`;
+    const path = `${file.parent ? file.parent.path + '/' : ''}${file.basename} — glossary.md`;
     const ex = this.app.vault.getAbstractFileByPath(path);
     if (ex instanceof TFile) await this.app.vault.modify(ex, body); else await this.app.vault.create(path, body);
-    new Notice(`용어 사전을 ${path}에 씀`);
+    new Notice(`Glossary written to ${path}`);
   }
   changedSince(file, a) {
     const cp = this.data.checkpoints[file.path];

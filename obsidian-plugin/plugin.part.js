@@ -58,9 +58,9 @@ function sentenceExtension(plugin) {
       const [cf, ct] = pos(s); if (ct > cf) ranges.push(Decoration.mark({ class: 'wt-s-cur' }).range(cf, ct));
       if (labels.size) {
         const far = (g.ext || []).filter((x) => x.s === s.i).length;
-        ranges.push(Decoration.widget({ widget: new RelLabel(linkSummary(labels, s.i) + (far ? `   다른 노트 ${far}` : ''), 'wt-s-sum'), side: 1 }).range(ct));
+        ranges.push(Decoration.widget({ widget: new RelLabel(linkSummary(labels, s.i) + (far ? `   other notes ${far}` : ''), 'wt-s-sum'), side: 1 }).range(ct));
       } else if ((g.ext || []).some((x) => x.s === s.i)) {
-        ranges.push(Decoration.widget({ widget: new RelLabel(`다른 노트 ${(g.ext || []).filter((x) => x.s === s.i).length}`, 'wt-s-sum'), side: 1 }).range(ct));
+        ranges.push(Decoration.widget({ widget: new RelLabel(`other notes ${(g.ext || []).filter((x) => x.s === s.i).length}`, 'wt-s-sum'), side: 1 }).range(ct));
       }
       for (const [j, ts] of labels) {
         const [f, t] = pos(g.sents[j]); if (t <= f) continue;
@@ -72,7 +72,7 @@ function sentenceExtension(plugin) {
   }, { decorations: (v) => v.decorations });
 }
 
-// ---------- reading view: the same marks as the editor (2026-12-01 user: 미리보기와 쓰기 모드가 달라지면 안 됨) ----------
+// ---------- reading view: the same marks as the editor (2026-12-01 user: reading and editing views must not differ) ----------
 // Rendered blocks carry their source lines (data-wt-ls / data-wt-le). A sentence is found in its block by its text
 // (letters and digits only, so Markdown marks, citations and spacing do not matter); the current one and the ones
 // linked to it get the editor's tint and underline (CSS highlights, no DOM change) and the editor's labels.
@@ -131,7 +131,7 @@ function rvPaint(plugin, view) {
   if (c) {
     const r = rvRange(c.ix, c.f, c.t); if (r) curR.push(r);
     const far = (g.ext || []).filter((x) => x.s === s.i).length;
-    const sum = labels.size ? linkSummary(labels, s.i) + (far ? `   다른 노트 ${far}` : '') : far ? `다른 노트 ${far}` : '';
+    const sum = labels.size ? linkSummary(labels, s.i) + (far ? `   other notes ${far}` : '') : far ? `other notes ${far}` : '';
     if (sum && r) marks.push({ end: true, r: r.cloneRange(), text: sum, cls: 'wt-s-sum' });
   }
   for (const [j, ts] of labels) {
@@ -170,8 +170,8 @@ function rvSentenceAt(plugin, view, evt) {
 function projectOf(path) {
   const p = path.split('/');
   if (p[0] === '01_Projects' && p.length > 2) return p[1].replace(/^\d+_/, '');
-  if (p[0] === '04_Archive') return '아카이브 · ' + (p.length > 3 ? p[p.length - 2 - (p[p.length - 2] === 'Cards' ? 1 : 0)] : p[1]).replace(/^\d+_/, '');
-  return p.length > 1 ? p[0].replace(/^\d+_/, '') : '볼트';
+  if (p[0] === '04_Archive') return 'Archive · ' + (p.length > 3 ? p[p.length - 2 - (p[p.length - 2] === 'Cards' ? 1 : 0)] : p[1]).replace(/^\d+_/, '');
+  return p.length > 1 ? p[0].replace(/^\d+_/, '') : 'Vault';
 }
 
 // Markdown emphasis shown as plain text in the panel; sentence records keep the raw text, so anchors do not change.
@@ -184,11 +184,11 @@ function unmarkText(root) {
 class TrackerView extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; this.selected = null; this.cursorLine = -1; }
   getViewType() { return VIEW; }
-  getDisplayText() { return '추적'; }
+  getDisplayText() { return 'Tracker'; }
   getIcon() { return 'list-checks'; }
   async onOpen() {
     // the panel shows sentences as plain text: drop Markdown marks (**bold**, __bold__, ==mark==, `code`) wherever they appear,
-    // including text drawn later by async blocks (2026-12-01 user: "오른쪽 부분에서 ** 이런 표시도 안 나왔으면")
+    // including text drawn later by async blocks (2026-12-01 user: "no ** marks on the right side either")
     this.unmarkObs = new MutationObserver(() => unmarkText(this.contentEl));
     this.unmarkObs.observe(this.contentEl, { childList: true, subtree: true, characterData: true });
     this.render();
@@ -196,8 +196,8 @@ class TrackerView extends ItemView {
   label(id, mode) { return mode === 'track' ? id : id.split('/').pop().replace(/\.md$/, ''); }
   get wide() { return false; }  // side panel only (2026-12-01: the wide view was removed)
   secLabel(s) {
-    if (this.wide) return s.name === '머리' ? '머리' : (s.name || '').replace(/^(\d+\.)\s*연구과제의\s*/, '$1 ').slice(0, 16);
-    const m = /^(\d+)/.exec(s.name || ''); return m ? m[1] : (s.name === '머리' ? '·' : (s.name || '').slice(0, 2));
+    if (this.wide) return s.name === '(top)' ? '(top)' : (s.name || '').replace(/^(\d+\.)\s*연구과제의\s*/, '$1 ').slice(0, 16);
+    const m = /^(\d+)/.exec(s.name || ''); return m ? m[1] : (s.name === '(top)' ? '·' : (s.name || '').slice(0, 2));
   }
 
   block(title, parent) { const b = (parent || this.contentEl).createDiv({ cls: 'wt-block' }); b.createEl('div', { cls: 'wt-head', text: title }); return b; }
@@ -224,13 +224,13 @@ class TrackerView extends ItemView {
       const fm = (this.app.metadataCache.getFileCache(f) || {}).frontmatter;
       if (fm && fm.track) add(projectOf(f.path), 'note:' + f.path, f.basename.replace(/^\d{4}-\d{2}-\d{2} /, ''));
     }
-    for (const x of this.plugin.papers()) add('논문 (PDF로 열림)', 'paper:' + x.main, x.name);
-    const keys = [...groups.keys()].sort((a, b) => (a.startsWith('논문') - b.startsWith('논문')) || (a.startsWith('아카이브') - b.startsWith('아카이브')) || a.localeCompare(b));
+    for (const x of this.plugin.papers()) add('Papers (open as PDF)', 'paper:' + x.main, x.name);
+    const keys = [...groups.keys()].sort((a, b) => (a.startsWith('Papers') - b.startsWith('Papers')) || (a.startsWith('Archive') - b.startsWith('Archive')) || a.localeCompare(b));
     const cur = this.plugin.source || '';
-    let label = '현재 노트';
-    if (!cur && this.plugin.paperActive) label = '현재 논문';
+    let label = 'Current note';
+    if (!cur && this.plugin.paperActive) label = 'Current paper';
     for (const k of keys) for (const o of groups.get(k)) if (o.value === cur) label = `${k} · ${o.text}`;
-    if (cur.startsWith('note:') && label === '현재 노트') { const pf = this.pinned(); if (pf) label = pf.basename.replace(/^\d{4}-\d{2}-\d{2} /, ''); }
+    if (cur.startsWith('note:') && label === 'Current note') { const pf = this.pinned(); if (pf) label = pf.basename.replace(/^\d{4}-\d{2}-\d{2} /, ''); }
     // a list drawn inside the panel instead of the native popup, so it follows the theme
     const btn = bar.createDiv({ cls: 'wt-src' + (this.menuOpen ? ' is-open' : '') });
     btn.createSpan({ cls: 'wt-src-label', text: label });
@@ -240,7 +240,7 @@ class TrackerView extends ItemView {
       // 2026-12-01: a search box over every note in the vault; with no query, the notes with records (most recent
       // first), then the tracked notes by project and the papers
       const box = el.createDiv({ cls: 'wt-src-list' });
-      const q = box.createEl('input', { cls: 'wt-src-search', attr: { type: 'text', placeholder: '파일명으로 찾기 (모든 노트)' } });
+      const q = box.createEl('input', { cls: 'wt-src-search', attr: { type: 'text', placeholder: 'Find by file name (all notes)' } });
       const list = box.createDiv();
       const pick = (value) => {
         this.menuOpen = false;
@@ -261,13 +261,13 @@ class TrackerView extends ItemView {
         if (words.length) {
           const hits = this.app.vault.getMarkdownFiles().filter((f) => { const t = f.path.toLowerCase(); return words.every((w) => t.includes(w)); })
             .sort((x, y) => (words.every((w) => y.basename.toLowerCase().includes(w)) - words.every((w) => x.basename.toLowerCase().includes(w))) || y.stat.mtime - x.stat.mtime).slice(0, 40);
-          if (!hits.length) list.createDiv({ cls: 'wt-src-group', text: '찾은 노트 없음' });
+          if (!hits.length) list.createDiv({ cls: 'wt-src-group', text: 'No notes found' });
           for (const f of hits) item(list, 'note:' + f.path, short(f), projectOf(f.path));
           return;
         }
-        item(list, '', '열린 노트·논문 따라가기');
+        item(list, '', 'Follow the open note or paper');
         const rec = this.plugin.recordedNotes().slice(0, 15);
-        if (rec.length) { list.createDiv({ cls: 'wt-src-group', text: '기록 있는 노트 (최근)' }); for (const f of rec) item(list, 'note:' + f.path, short(f), projectOf(f.path)); }
+        if (rec.length) { list.createDiv({ cls: 'wt-src-group', text: 'Notes with records (recent)' }); for (const f of rec) item(list, 'note:' + f.path, short(f), projectOf(f.path)); }
         for (const k of keys) { list.createDiv({ cls: 'wt-src-group', text: k }); for (const o of groups.get(k)) item(list, o.value, o.text); }
       };
       q.addEventListener('input', draw);
@@ -279,9 +279,9 @@ class TrackerView extends ItemView {
     const pin = this.pinned();
     if (pin && !this.menuOpen) {
       const st = el.createDiv({ cls: 'wt-pin' });
-      st.createSpan({ cls: 'wt-pin-k', text: '고정' });
+      st.createSpan({ cls: 'wt-pin-k', text: 'Pinned' });
       st.createSpan({ cls: 'wt-pin-v', text: pin.basename });
-      const back = st.createEl('button', { cls: 'wt-ok', text: '현재 노트 따라가기' });
+      const back = st.createEl('button', { cls: 'wt-ok', text: 'Follow current note' });
       back.onClickEvent(() => { this.plugin.source = ''; this.render(); });
     }
   }
@@ -292,7 +292,7 @@ class TrackerView extends ItemView {
     this.sourceBar(el);
     if (!this.pinned() && this.plugin.paperActive) return this.renderPaper(el, this.plugin.paperActive);
     const file = this.pinned() || this.plugin.file;
-    if (!file) { el.createEl('p', { text: '마크다운 노트를 열면 추적이 보임.' }); return; }
+    if (!file) { el.createEl('p', { text: 'Open a Markdown note to see its tracking.' }); return; }
     const text = await this.app.vault.cachedRead(file);
     const a = analyzeNote(this.app, file, text);
     const paras = paragraphs(text), rec = await this.plugin.readRec(file);
@@ -301,7 +301,7 @@ class TrackerView extends ItemView {
     this.recStamp = this.plugin.recStamp(file);
     const t = el.createDiv({ cls: 'wt-title-row' });
     t.createDiv({ cls: 'wt-title', text: file.basename });
-    const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? '현재 문장' : '문서 지도' });
+    const mb = t.createEl('button', { cls: 'wt-ok' + (this.mapMode ? ' is-on' : ''), text: this.mapMode ? 'Current sentence' : 'Document map' });
     mb.onClickEvent(() => { this.mapMode = !this.mapMode; this.render(); });
     this.brokenStrip(el, file, text, rec, L);
     if (this.mapMode) { this.currentBox = null; return this.renderMap(el); }
@@ -321,26 +321,26 @@ class TrackerView extends ItemView {
     tt.createDiv({ cls: 'wt-title', text: x ? x.short : px().basename(main) });
     tt.createDiv({ cls: 'wt-subtitle', text: [x && x.sub, x && x.project, px().basename(this.plugin.pdfOf(main))].filter(Boolean).join(' · ') });
     const cur = this.plugin.paperCur && this.plugin.paperCur.main === main ? this.plugin.paperCur : null;
-    if (!cur) { el.createDiv({ cls: 'wt-empty', text: 'PDF에서 문장을 누르면 이어진 문장이 보임' }); return; }
+    if (!cur) { el.createDiv({ cls: 'wt-empty', text: 'Click a sentence in the PDF to see its links' }); return; }
     // records written before the source changed: sentences edited since (their links kept, marked) and links lost
     try {
       const g0 = this.plugin.paperGraph(cur.file), ch = g0.edges.filter((e) => e.changed).length + g0.xf.filter((x) => x.changed).length;
-      if (ch || g0.lost) el.createDiv({ cls: 'wt-sub', text: `${px().basename(cur.file)}: 기록 뒤 바뀐 문장에 걸린 연결 ${ch}${g0.lost ? ', 사라진 연결 ' + g0.lost : ''} — 쓰는 에이전트가 wt.js gaps --since rec로 바뀐 곳만 다시 기록` });
+      if (ch || g0.lost) el.createDiv({ cls: 'wt-sub', text: `${px().basename(cur.file)}: links on sentences changed since recorded ${ch}${g0.lost ? ', lost links ' + g0.lost : ''} — the writing agent re-records only the changes with wt.js gaps --since rec` });
     } catch (e) {}
-    let g; try { g = this.plugin.paperGraph(cur.file); } catch (e) { el.createDiv({ cls: 'wt-empty', text: '읽지 못함: ' + e.message }); return; }
+    let g; try { g = this.plugin.paperGraph(cur.file); } catch (e) { el.createDiv({ cls: 'wt-empty', text: 'Could not read: ' + e.message }); return; }
     const q = g.sents[cur.i]; if (!q) return;
     const links = this.plugin.paperLinks(g, cur.i, cur.file);
-    const hb = this.block('현재 문장', el);
+    const hb = this.block('Current sentence', el);
     hb.createDiv({ cls: 'wt-place', text: px().basename(cur.file) + (q.head ? ' · ' + q.head : '') });
     hb.createDiv({ cls: 'wt-quote', text: q.text.slice(0, this.wide ? 500 : 300) });
     const L = linkIntents(g.paras, g.rec, null).byPara.get(q.para);
-    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
+    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: 'Paragraph intent' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
     const textOf = (key) => { const k = key.lastIndexOf('#'), f = key.slice(0, k); let q2 = null; try { q2 = this.plugin.paperGraph(f).sents[Number(key.slice(k + 1))]; } catch (e) {} return { place: [f !== cur.file ? px().basename(f) : '', q2 && q2.head !== q.head ? q2.head : ''].filter(Boolean).join(' · '), text: q2 ? q2.text : key, line: q2 ? q2.line : null }; };
     const pick = (key) => { const k = key.lastIndexOf('#'); this.plugin.paperSelect(main, key.slice(0, k), Number(key.slice(k + 1)), true); };
     this.plugin.proofBlock(el, proofTree(cur.file + '#' + cur.i, (k) => this.plugin.paperSupport(k)), cur.file + '#' + cur.i, textOf, pick, true);
     const n = links.list.length + links.notes.length;
-    const lb = this.block(n ? `이어진 문장 ${n}` : '이어진 문장', el);
-    if (!n) lb.createDiv({ cls: 'wt-empty', text: g.edges.length || g.xf.length || g.inc.length ? '없음' : '이 파일에는 기록이 없음(쓰는 에이전트가 wt.js links로 남김)' });
+    const lb = this.block(n ? `Linked sentences ${n}` : 'Linked sentences', el);
+    if (!n) lb.createDiv({ cls: 'wt-empty', text: g.edges.length || g.xf.length || g.inc.length ? 'None' : 'No records in this file (the writing agent adds them with wt.js links)' });
     this.plugin.linkRows(lb, main, cur.file, cur.i, links, this.wide);
     // unproven claims across the paper
     const un = [];
@@ -349,7 +349,7 @@ class TrackerView extends ItemView {
   }
 
   // The sentence under the cursor and the sentences it is connected to, each named by how it relates
-  // to this one (근거, 풀어씀, 예고, …). Nothing to confirm: the panel only shows.
+  // to this one (evidence, elaborates, raises, …). Nothing to confirm: the panel only shows.
   renderCurrent() {
     if (!this.currentBox || !this.last || (this.last.file !== this.plugin.file && !this.pinned())) return;
     if (this.mapMode) return;
@@ -359,19 +359,19 @@ class TrackerView extends ItemView {
     const cur = this.plugin.cur && this.plugin.cur.path === file.path ? this.plugin.cur.i : null;
     const s = cur != null ? g.sents[cur] : null;
     this.curSent = s;
-    if (!s) { this.curLines = null; box.createDiv({ cls: 'wt-empty', text: '문장에 커서를 두면 이어진 문장이 보임' }); return; }
+    if (!s) { this.curLines = null; box.createDiv({ cls: 'wt-empty', text: 'Put the cursor in a sentence to see its links' }); return; }
     const p = g.paras[s.para];
-    const head = this.block('현재 문장', box);
+    const head = this.block('Current sentence', box);
     if (s.head) head.createDiv({ cls: 'wt-place', text: s.head });
     head.createDiv({ cls: 'wt-quote', text: s.text.slice(0, this.wide ? 500 : 220) });
     const x = L.byPara.get(p.idx);
-    if (x && x.intent) { const it = head.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: x.intent }); }
+    if (x && x.intent) { const it = head.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: 'Paragraph intent' }); it.createSpan({ cls: 'wt-intent-v', text: x.intent }); }
     // citation checks of this sentence (wt.js cite): weak or since-changed ones in red, the rest quiet
     for (const c of (g.cites || []).filter((z) => z.s === s.i)) {
       const st = citeState(c), row = head.createDiv({ cls: 'wt-cite' + (st ? ' is-todo' : '') });
-      row.createSpan({ cls: 'wt-cite-k', text: `인용 [${c.n}] ${st || CITE_NAME[c.verdict] || c.verdict}` });
+      row.createSpan({ cls: 'wt-cite-k', text: `Citation [${c.n}] ${st || CITE_NAME[c.verdict] || c.verdict}` });
       if (c.note) row.createSpan({ cls: 'wt-cite-v', text: c.note });
-      setTooltip(row, `${c.checked} 확인${c.level ? ' · ' + c.level + '까지 읽음' : ''}${c.changed ? ' · 확인 뒤 문장이 바뀜' : ''}${c.source ? '\n' + c.source : ''}`);
+      setTooltip(row, `Checked ${c.checked}${c.level ? ' · read up to ' + c.level : ''}${c.changed ? ' · sentence changed since the check' : ''}${c.source ? '\n' + c.source : ''}`);
     }
 
     // connections: sentence relations, plus the line analysis (definitions, citations, chapters) moved onto sentences
@@ -384,21 +384,21 @@ class TrackerView extends ItemView {
     }
     const firstOn = (line) => { const q = g.sents.find((z) => z.line === line); return q ? q.i : null; };
     const c = context(a, s.line);
-    const OUT = { uses: (e) => `${e.item} 정의`, addresses: (e) => `${e.item} 질문`, falsifies: () => '반증 대상', supports: () => '근거', cites: (e) => `참고문헌 ${e.item}`, refers: (e) => `${e.item}`, evidence: () => '근거', relates: (e) => e.item };
-    const IN = { uses: (e) => `${e.item}을(를) 씀`, addresses: () => '답', falsifies: () => '반증 조건', supports: () => '결론', cites: () => '인용한 문장', refers: () => '가리키는 문장', evidence: () => '주장', relates: () => '함께 다룸' };
+    const OUT = { uses: (e) => `${e.item} definition`, addresses: (e) => `${e.item} question`, falsifies: () => 'falsifies', supports: () => 'evidence', cites: (e) => `reference ${e.item}`, refers: (e) => `${e.item}`, evidence: () => 'evidence', relates: (e) => e.item };
+    const IN = { uses: (e) => `uses ${e.item}`, addresses: () => 'answer', falsifies: () => 'rejection condition', supports: () => 'conclusion', cites: () => 'citing sentence', refers: () => 'pointing sentence', evidence: () => 'claim', relates: () => 'covered together' };
     for (const e of c.dependsOn) if (e.to != null) addLink(firstOn(e.to), (OUT[e.type] || (() => e.type))(e));
     for (const e of c.dependents) addLink(firstOn(e.from), (IN[e.type] || (() => e.type))(e));
     const order = [...links.keys()].sort((u, v) => u - v);
-    // 증명 사슬 (same document): what supports this sentence, followed down
+    // proof chain (same document): what supports this sentence, followed down
     if (g.recorded) {
       const key = (i) => file.path + '#' + i, idx = (k) => Number(k.slice(k.lastIndexOf('#') + 1));
       const tree = proofTree(key(s.i), (k) => supportersIn(g.edges, idx(k)).map((x) => ({ key: key(x.j), type: x.type, why: x.why })).concat(plannedSupporters(g.planned || [], idx(k), file.path)));
       this.plugin.proofBlock(box, tree, key(s.i), (k) => { const q = g.sents[idx(k)]; return { place: q.head !== s.head ? q.head : '', text: q.text, line: q.line }; }, (k) => { const q = g.sents[idx(k)]; this.plugin.jump(file, q.line, false, q.from); }, false);
     }
-    // reference entries ([n] lines, 참고문헌 section) go to their own folded group under the body links
+    // reference entries ([n] lines, references section) go to their own folded group under the body links
     const refs = order.filter((j) => isRefSent(g.sents[j])), body0 = order.filter((j) => !isRefSent(g.sents[j]));
-    const blk = this.block(body0.length ? `이어진 문장 ${body0.length}` : '이어진 문장', box);
-    if (!body0.length) blk.createDiv({ cls: 'wt-empty', text: '없음' });
+    const blk = this.block(body0.length ? `Linked sentences ${body0.length}` : 'Linked sentences', box);
+    if (!body0.length) blk.createDiv({ cls: 'wt-empty', text: 'None' });
     const max = this.wide ? 60 : 24;
     const relRow = (parent, j) => {
       const q = g.sents[j];
@@ -408,16 +408,16 @@ class TrackerView extends ItemView {
       if (q.head && q.head !== s.head) body.createDiv({ cls: 'wt-rel-src', text: q.head });
       body.createDiv({ cls: 'wt-line', text: `L${q.line + 1}  ${q.text.slice(0, this.wide ? 260 : 120)}` });
       if (whys.has(j)) body.createDiv({ cls: 'wt-why', text: whys.get(j) });
-      if (changed.has(j)) body.createDiv({ cls: 'wt-sub', text: '쓴 뒤 문장이 바뀜' });
+      if (changed.has(j)) body.createDiv({ cls: 'wt-sub', text: 'Sentence changed since recorded' });
       r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from));
     };
     for (const j of body0.slice(0, max)) relRow(blk, j);
-    if (body0.length > max) blk.createDiv({ cls: 'wt-empty', text: `외 ${body0.length - max}개` });
+    if (body0.length > max) blk.createDiv({ cls: 'wt-empty', text: `${body0.length - max} more` });
     if (refs.length) {
       const fold = blk.createDiv({ cls: 'wt-fold' });
       const hd = fold.createDiv({ cls: 'wt-fold-head' }), fb = fold.createDiv({ cls: 'wt-fold-body' });
       const draw = () => {
-        hd.setText(`${this.refOpen ? '▾' : '▸'} 참고문헌 · ${refs.length}`);
+        hd.setText(`${this.refOpen ? '▾' : '▸'} References · ${refs.length}`);
         fb.empty();
         if (this.refOpen) for (const j of refs) relRow(fb, j);
       };
@@ -429,7 +429,7 @@ class TrackerView extends ItemView {
     for (const x of g.ext || []) if (x.s === s.i) far.push({ note: x.note, line: x.p ? x.p.start : (x.at && x.at.line) || 0, label: relLabel(x.out ? REL_BACK[x.type] : x.type), text: x.p ? x.p.show : (x.at && x.at.text) || '', why: x.why });
     for (const x of this.plugin.incomingFor(file.path)) { const r = resolveAnchor(g.paras, x.at); if (r && r.p.idx === p.idx) far.push({ note: x.from, line: x.line || 0, label: relLabel(x.fromIsA ? x.type : REL_BACK[x.type]), text: x.text || '', why: x.why }); }
     if (far.length) {
-      const fb = this.block(`다른 노트 ${far.length}`, box);
+      const fb = this.block(`Other notes ${far.length}`, box);
       for (const x of far) {
         const r = fb.createDiv({ cls: 'wt-row wt-rel' });
         r.createSpan({ cls: 'wt-tag', text: x.label });
@@ -441,8 +441,8 @@ class TrackerView extends ItemView {
       }
     }
     const kind = KIND_NAME[this.plugin.kindOf(file)];
-    if (g.recorded) blk.createDiv({ cls: 'wt-sub', text: `${kind} 노트 · 글을 쓴 에이전트가 기록한 연결` + (g.lost ? ` · 문장이 사라진 기록 ${g.lost}` : '') });
-    else blk.createDiv({ cls: 'wt-sub', text: `${kind} 노트 · 추정한 연결 (기록 없음)` });
+    if (g.recorded) blk.createDiv({ cls: 'wt-sub', text: `${kind} note · links recorded by the writing agent` + (g.lost ? ` · records whose sentence is gone ${g.lost}` : '') });
+    else blk.createDiv({ cls: 'wt-sub', text: `${kind} note · guessed links (no record)` });
     this.curLines = new Set([...order.map((j) => g.sents[j].line), s.line]);
     if (g.recorded) {
       const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type, why: x.why })));
@@ -452,18 +452,18 @@ class TrackerView extends ItemView {
     // PDF review comments on this sentence (imported with the command; kept in the record)
     const revs = reviewsFor(g.sents, this.last.rec).filter((x) => x.q && x.q.i === s.i);
     if (revs.length) {
-      const rb = this.block(`검토 의견 ${revs.length}`, box);
+      const rb = this.block(`Review comments ${revs.length}`, box);
       for (const x of revs) {
         const r = rb.createDiv({ cls: 'wt-row wt-rel' });
-        r.createSpan({ cls: 'wt-tag', text: x.changed ? '고침' : '그대로' });
+        r.createSpan({ cls: 'wt-tag', text: x.changed ? 'revised' : 'unchanged' });
         const body = r.createDiv({ cls: 'wt-rel-body' });
-        body.createDiv({ cls: 'wt-line', text: `${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
+        body.createDiv({ cls: 'wt-line', text: `p. ${x.r.page} ${enLabel(x.r.type)}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
         if (x.r.quote) body.createDiv({ cls: 'wt-why', text: '“' + x.r.quote + '”' });
       }
     }
   }
 
-  // 기록 끊김 (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
+  // Broken record (2026-12-01): after the text was rewritten by hand, how much of its record no longer holds — links whose
   // sentence is gone, links matched to a reworded sentence (to read again), paragraphs without an intent — and one
   // button that copies a request to hand to the writing agent. Shown only for notes with a record.
   brokenStrip(el, file, text, rec, L) {
@@ -475,21 +475,21 @@ class TrackerView extends ItemView {
     const noIntent = g.paras.filter((p) => sentsOf.has(p.idx) && p.kind !== 'figure' && !L.byPara.has(p.idx) && !g.sents.filter((q) => q.para === p.idx).every((q) => isRefSent(q))).length;
     if (!lost && !changed && !noIntent) return;
     const box = el.createDiv({ cls: 'wt-broken' });
-    box.createSpan({ cls: 'wt-broken-k', text: '기록 끊김' });
-    box.createSpan({ cls: 'wt-broken-v', text: [lost ? `사라진 연결 ${lost}` : '', changed ? `다시 읽을 연결 ${changed}` : '', noIntent ? `의도 없는 문단 ${noIntent}` : ''].filter(Boolean).join(' · ') });
-    const b = box.createEl('button', { cls: 'wt-ok', text: '요청 복사' });
-    setTooltip(b, '이 노트의 기록을 고쳐 달라는 요청문을 복사함. 쓰는 에이전트에게 붙여 넣으면 됨');
+    box.createSpan({ cls: 'wt-broken-k', text: 'Record broken' });
+    box.createSpan({ cls: 'wt-broken-v', text: [lost ? `lost links ${lost}` : '', changed ? `links to re-read ${changed}` : '', noIntent ? `paragraphs without intent ${noIntent}` : ''].filter(Boolean).join(' · ') });
+    const b = box.createEl('button', { cls: 'wt-ok', text: 'Copy request' });
+    setTooltip(b, 'Copies a request to fix this note\'s record. Paste it to the writing agent.');
     b.onClickEvent(async () => {
-      const req = [`이 노트의 기록을 본문에 맞게 고쳐 줘(글은 고치지 않음): ${file.path}`,
-        `- 빠진 것 보기: node wt.js gaps "${file.path}" --all`,
-        lost ? `- 문장이 사라진 연결 ${lost}개: 지금 본문에서 같은 뜻의 문장을 찾아 wt.js links --set으로 다시 기록하고, 없으면 지움` : '',
-        changed ? `- 다시 읽을 연결 ${changed}개: 바뀐 문장과 그 연결이 여전히 맞는지 읽고, 맞으면 다시 기록하고 틀리면 고침` : '',
-        noIntent ? `- 의도 없는 문단 ${noIntent}개: wt.js paras로 문단을 보고 wt.js intent --set으로 의도를 기록` : ''].filter(Boolean).join('\n');
-      try { await navigator.clipboard.writeText(req); new Notice('요청문을 복사함'); } catch (e) { new Notice('복사하지 못함'); }
+      const req = [`Update this note's record to match its text (do not edit the text): ${file.path}`,
+        `- See what is missing: node wt.js gaps "${file.path}" --all`,
+        lost ? `- ${lost} links whose sentence is gone: find the sentence with the same meaning in the current text and record it again with wt.js links --set; delete the link if there is none` : '',
+        changed ? `- ${changed} links to re-read: check that each changed sentence and its link still hold; record again if so, fix if not` : '',
+        noIntent ? `- ${noIntent} paragraphs without intent: read them with wt.js paras and record intents with wt.js intent --set` : ''].filter(Boolean).join('\n');
+      try { await navigator.clipboard.writeText(req); new Notice('Request copied'); } catch (e) { new Notice('Could not copy'); }
     });
   }
 
-  // 문서 지도 (2026-12-01 레이아웃): one row per paragraph, named by its recorded intent (else its first words),
+  // Document map (2026-12-01 layout): one row per paragraph, named by its recorded intent (else its first words),
   // grouped under the ## sections, which fold (the section of the current sentence opens by itself). A dot gives
   // the paragraph's role; a red dot marks a claim without what its kind needs. Arcs join paragraphs whose sentences
   // are linked: faint by default, the current paragraph's in red, a hovered row's in black; an arc to a folded
@@ -502,7 +502,7 @@ class TrackerView extends ItemView {
     const L = linkIntents(g.paras, this.last.rec, null);
     const lines = (this.last.text || '').split('\n');
     // the ## section each paragraph is under
-    const secAt = []; let sec = '머리';
+    const secAt = []; let sec = '(top)';
     for (let i = 0; i < lines.length; i++) { const h = /^##\s+(.*)$/.exec(lines[i]); if (h) sec = plain(h[1]); secAt[i] = sec; }
     const refRows = [];
     const sentsOf = new Map(); for (const q of g.sents) { if (!sentsOf.has(q.para)) sentsOf.set(q.para, []); sentsOf.get(q.para).push(q); }
@@ -511,10 +511,10 @@ class TrackerView extends ItemView {
       const qs = sentsOf.get(p.idx) || []; if (!qs.length) continue;
       if (qs.every((q) => isRefSent(q))) { for (const q of qs) refRows.push({ line: q.line, from: q.from, text: q.text }); continue; }
       const x = L.byPara.get(p.idx);
-      nodes.push({ p, qs, sec: secAt[p.start] || '머리', role: x ? x.role : '', label: x && x.intent ? x.intent : unmarkStr(p.show || qs[0].text) });
+      nodes.push({ p, qs, sec: secAt[p.start] || '(top)', role: x ? x.role : '', label: x && x.intent ? x.intent : unmarkStr(p.show || qs[0].text) });
     }
     // weak claims (by kind) -> their paragraphs
-    // and, per paragraph, its claims and how many reach evidence (근거·예시) down the proof chain (주장 커버리지)
+    // and, per paragraph, its claims and how many reach evidence (evidence or example) down the proof chain (claim coverage)
     const weak = new Set(), claimsIn = new Map();
     try { const key = (i) => '#' + i; for (const r of claimReport(g.sents, g.paras, this.last.rec, g.edges, (i) => proofTree(key(i), (k) => supportersIn(g.edges, Number(k.slice(1))).map((y) => ({ key: key(y.j), type: y.type }))), g.ext)) {
       if (r.st.state === '부족') weak.add(r.q.para);
@@ -530,10 +530,10 @@ class TrackerView extends ItemView {
     const curSec = curPara != null ? (nodes.find((n) => n.p.idx === curPara) || {}).sec : null;
     const isOpen = (name) => (this.mapSecOpen.has(name) ? this.mapSecOpen.get(name) : name === curSec || secs.length <= 3);
     const citeTodo = new Map(); for (const c of g.cites || []) if (citeState(c)) { const pi = g.sents[c.s] && g.sents[c.s].para; if (pi != null) citeTodo.set(pi, (citeTodo.get(pi) || 0) + 1); }
-    el.createDiv({ cls: 'wt-mode', text: `문단 ${nodes.length} · 연결 ${links.length} (${g.recorded ? '기록' : '추정'}) · 받침 부족 ${weak.size}${citeTodo.size ? ' · 다시 볼 인용 ' + [...citeTodo.values()].reduce((a, b) => a + b, 0) : ''} · 빨간 선: 현재 문단의 연결` });
+    el.createDiv({ cls: 'wt-mode', text: `paragraphs ${nodes.length} · links ${links.length} (${g.recorded ? 'recorded' : 'guessed'}) · unsupported ${weak.size}${citeTodo.size ? ' · citations to recheck ' + [...citeTodo.values()].reduce((a, b) => a + b, 0) : ''} · red: links of the current paragraph` });
     const legend = el.createDiv({ cls: 'wt-map-legend' });
-    for (const r of ['문제', '주장', '근거', '방법', '계획', '정리']) { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-' + r }); it.createSpan({ text: r }); }
-    { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-weak' }); it.createSpan({ text: '받침 부족' }); }
+    for (const r of ['문제', '주장', '근거', '방법', '계획', '정리']) { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-' + r }); it.createSpan({ text: enLabel(r) }); }
+    { const it = legend.createSpan({ cls: 'wt-map-leg' }); it.createSpan({ cls: 'wt-map-dot is-weak' }); it.createSpan({ text: 'unsupported' }); }
     const wrap = el.createDiv({ cls: 'wt-arcmap' });
     const H = this.wide ? 26 : 24, HH = H + 4, W = this.wide ? 90 : 60;
     const rows = wrap.createDiv({ cls: 'wt-arc-rows', attr: { style: `padding-left:${W}px` } });
@@ -545,8 +545,8 @@ class TrackerView extends ItemView {
       hd.createSpan({ cls: 'wt-map-caret', text: open ? '▾' : '▸' });
       hd.createSpan({ cls: 'wt-map-secname', text: sc.name });
       const cc = sc.nodes.map((x) => claimsIn.get(x.p.idx)).filter(Boolean), cn = cc.reduce((a, c) => a + c.n, 0), cr = cc.reduce((a, c) => a + c.reach, 0);
-      const cnt = hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${cn ? ' · 근거 ' + cr + '/' + cn : ''}${nw ? ' · 부족 ' + nw : ''}` });
-      if (cn) setTooltip(cnt, `문단 ${n} · 주장 ${cn} 중 ${cr}개가 증명 사슬로 근거·예시까지 닿음${nw ? ' · 받침 부족 ' + nw : ''}`);
+      const cnt = hd.createSpan({ cls: 'wt-map-seccount', text: `${n}${cn ? ' · evidence ' + cr + '/' + cn : ''}${nw ? ' · unsupported ' + nw : ''}` });
+      if (cn) setTooltip(cnt, `${n} paragraphs · ${cr} of ${cn} claims reach evidence or an example down the proof chain${nw ? ' · unsupported ' + nw : ''}`);
       hd.onClickEvent(() => { this.mapSecOpen.set(sc.name, !open); this.render(); });
       const headY = top + HH / 2; top += HH;
       if (!open) { for (const x of sc.nodes) y.set(x.p.idx, headY); continue; }
@@ -554,9 +554,9 @@ class TrackerView extends ItemView {
         const r = rows.createDiv({ cls: 'wt-arc-row wt-map-row' + (x.p.idx === curPara ? ' is-current' : ''), attr: { style: `height:${H}px;line-height:${H}px` } });
         r.createSpan({ cls: 'wt-map-dot is-' + (weak.has(x.p.idx) ? 'weak' : x.role || 'none') });
         r.createSpan({ cls: 'wt-map-label', text: x.label });
-        if (citeTodo.has(x.p.idx)) r.createSpan({ cls: 'wt-map-cite', text: `인용 ${citeTodo.get(x.p.idx)}` });
+        if (citeTodo.has(x.p.idx)) r.createSpan({ cls: 'wt-map-cite', text: `citations ${citeTodo.get(x.p.idx)}` });
         if (x.qs.length > 1) r.createSpan({ cls: 'wt-map-n', text: String(x.qs.length) });
-        setTooltip(r, `L${x.p.start + 1}${x.role ? ' · ' + x.role : ''}${weak.has(x.p.idx) ? ' · 받침 부족' : ''}\n${unmarkStr(x.p.show || '').slice(0, 300)}`);
+        setTooltip(r, `L${x.p.start + 1}${x.role ? ' · ' + enLabel(x.role) : ''}${weak.has(x.p.idx) ? ' · unsupported' : ''}\n${unmarkStr(x.p.show || '').slice(0, 300)}`);
         r.onClickEvent(() => this.plugin.jump(file, x.qs[0].line, false, x.qs[0].from));
         y.set(x.p.idx, top + H / 2); top += H; rowEls.set(x.p.idx, r);
       }
@@ -579,17 +579,17 @@ class TrackerView extends ItemView {
       r.addEventListener('mouseenter', () => { for (const p of paths) p.el.toggleClass('is-hover', p.a.u === i || p.a.v === i); });
       r.addEventListener('mouseleave', () => { for (const p of paths) p.el.removeClass('is-hover'); });
     }
-    // the reference list and skipped sections (검토 메모, track_skip): folded groups under the map
+    // the reference list and skipped sections (review memos, track_skip): folded groups under the map
     const groups = new Map();
-    if (refRows.length) groups.set('참고문헌', refRows);
-    for (const k of g.sents.skipped || []) { const h = k.head || '건너뛴 절'; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(k); }
-    // 빈칸: what is still to be written or measured (wt.js slot), with its state
+    if (refRows.length) groups.set('References', refRows);
+    for (const k of g.sents.skipped || []) { const h = k.head || 'Skipped section'; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(k); }
+    // Slots: what is still to be written or measured (wt.js slot), with its state
     const holes = (g.slots || []).filter((z) => !z.fill);
-    // 기록 점검 (wt.js lint): records that cannot be right as written — loops, reversed answers, duplicates, links
-    // without a reason, 근거 links whose sentence has no source of its own
+    // Record check (wt.js lint): records that cannot be right as written — loops, reversed answers, duplicates, links
+    // without a reason, evidence links whose sentence has no source of its own
     const lint = (g.lint || []).filter((it) => g.sents[it.s[0]]);
-    if (lint.length) groups.set('기록 점검', lint.map((it) => { const q = g.sents[it.s[0]]; return { line: q.line, from: q.from, text: `[${LINT_NAME[it.rule]}] ${it.msg} — ${it.s.map((i) => 'L' + (g.sents[i].line + 1)).join(' · ')} ${q.text}` }; }));
-    if (holes.length) groups.set('빈칸', holes.map((z) => ({ line: Math.max(0, (Number(z.line) || 1) - 1), from: 0, text: `[${z.state || '미착수'}] ${z.desc || z.id}${z.source ? ' (' + z.source + ')' : ''}` })));
+    if (lint.length) groups.set('Record check', lint.map((it) => { const q = g.sents[it.s[0]]; return { line: q.line, from: q.from, text: `[${LINT_NAME[it.rule]}] ${it.msg} — ${it.s.map((i) => 'L' + (g.sents[i].line + 1)).join(' · ')} ${q.text}` }; }));
+    if (holes.length) groups.set('Slots', holes.map((z) => ({ line: Math.max(0, (Number(z.line) || 1) - 1), from: 0, text: `[${enLabel(z.state || '미착수')}] ${z.desc || z.id}${z.source ? ' (' + z.source + ')' : ''}` })));
     if (!this.mapOpen) this.mapOpen = new Set();
     for (const [h, list] of groups) {
       const box = el.createDiv({ cls: 'wt-fold' });
@@ -597,7 +597,7 @@ class TrackerView extends ItemView {
       const body = box.createDiv({ cls: 'wt-fold-body' });
       const draw = () => {
         const open = this.mapOpen.has(h);
-        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === '빈칸' ? '개 (아직 쓰거나 재지 않은 곳)' : h === '기록 점검' ? '개 (기록이 맞는지 다시 볼 곳)' : '줄 (추적 안 함)'}`);
+        hd.setText(`${open ? '▾' : '▸'} ${h} · ${list.length}${h === 'Slots' ? ' (not yet written or measured)' : h === 'Record check' ? ' (records to look at again)' : ' lines (not tracked)'}`);
         body.empty();
         if (!open) return;
         for (const q of list) { const r = body.createDiv({ cls: 'wt-arc-row wt-fold-row' }); r.setText(unmarkStr(q.text)); setTooltip(r, `L${q.line + 1}  ${q.text.slice(0, 300)}`); r.onClickEvent(() => this.plugin.jump(file, q.line, false, q.from || 0)); }
@@ -626,15 +626,16 @@ class ExportCheckModal extends Modal {
   constructor(app, plugin, file, items, pages, canAppendix) { super(app); this.plugin = plugin; this.file = file; this.items = items; this.pages = pages; this.canAppendix = canAppendix; this.appendix = false; }
   onOpen() {
     const { contentEl, titleEl } = this;
-    titleEl.setText('PDF 내보내기 전 점검');
+    titleEl.setText('Check before PDF export');
     contentEl.addClass('wt-export');
     const n = (g) => this.items.filter((x) => x.group === g).length;
-    contentEl.createDiv({ cls: 'wt-export-sum', text: this.items.length ? `깨짐 ${n('깨짐')} · 미완성 ${n('미완성')} · 확인 ${n('확인')}` : 'PDF에서 걸릴 것이 없음' });
-    const HELP = { 깨짐: 'PDF에서 틀리게 찍히는 것', 미완성: '아직 덜 쓴 것', 확인: '외부 전달본이면 다시 볼 것' };
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.items.length ? `Broken ${n('broken')} · Unfinished ${n('unfinished')} · Check ${n('check')}` : 'Nothing to fix for the PDF' });
+    const HELP = { broken: 'prints wrong in the PDF', unfinished: 'not written yet', check: 'look again for a shared copy' };
+    const NAME = { broken: 'Broken', unfinished: 'Unfinished', check: 'Check' };
     for (const g of EXPORT_GROUPS) {
       const xs = this.items.filter((x) => x.group === g); if (!xs.length) continue;
-      const sec = contentEl.createDiv({ cls: 'wt-export-group is-' + (g === '깨짐' ? 'broken' : g === '미완성' ? 'open' : 'check') });
-      sec.createDiv({ cls: 'wt-export-head', text: `${g} ${xs.length}` }).createSpan({ cls: 'wt-export-help', text: ' ' + HELP[g] });
+      const sec = contentEl.createDiv({ cls: 'wt-export-group is-' + (g === 'broken' ? 'broken' : g === 'unfinished' ? 'open' : 'check') });
+      sec.createDiv({ cls: 'wt-export-head', text: `${NAME[g]} ${xs.length}` }).createSpan({ cls: 'wt-export-help', text: ' ' + HELP[g] });
       for (const x of xs) {
         const row = sec.createDiv({ cls: 'wt-export-row' });
         row.createSpan({ cls: 'wt-export-line', text: 'L' + (x.line + 1) });
@@ -643,25 +644,25 @@ class ExportCheckModal extends Modal {
         row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
       }
     }
-    // 분량: pages per ## section, measured by laying the note out at the PDF export's page width
+    // Length: pages per ## section, measured by laying the note out at the PDF export's page width
     if (this.pages && this.pages.per.length) {
       const P = this.pages, sec = contentEl.createDiv({ cls: 'wt-export-group is-pages' });
-      sec.createDiv({ cls: 'wt-export-head', text: `분량 약 ${P.total.toFixed(1)}쪽` + (P.totalBudget ? ` / 목표 ${P.totalBudget}쪽` : '') })
-        .createSpan({ cls: 'wt-export-help', text: ' PDF 설정의 쪽 크기·여백·배율로 잰 값 (쪽 나눔 규칙은 빼고 잼)' });
+      sec.createDiv({ cls: 'wt-export-head', text: `Length about ${P.total.toFixed(1)} pages` + (P.totalBudget ? ` / target ${P.totalBudget}` : '') })
+        .createSpan({ cls: 'wt-export-help', text: ' measured with the PDF page size, margins and scale (page breaks not simulated)' });
       for (const x of P.per) {
         const row = sec.createDiv({ cls: 'wt-export-row' + (x.budget != null && x.pages > x.budget ? ' is-over' : '') });
-        row.createSpan({ cls: 'wt-export-line', text: x.pages.toFixed(1) + '쪽' });
-        row.createSpan({ cls: 'wt-export-kind', text: x.budget != null ? '목표 ' + x.budget : '' });
+        row.createSpan({ cls: 'wt-export-line', text: x.pages.toFixed(1) + ' p.' });
+        row.createSpan({ cls: 'wt-export-kind', text: x.budget != null ? 'target ' + x.budget : '' });
         row.createSpan({ cls: 'wt-export-msg', text: x.name });
         if (x.line != null) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.line, false); });
       }
     }
     // review copy: the PDF gets an appendix (claims and their support, gaps) from a temporary copy of the note
-    new Setting(contentEl).setName('검토용 표시 포함')
-      .setDesc(this.canAppendix ? '주장마다 상태와 받침이 있는 곳을 그 문장 옆 여백에, 빈칸은 그 줄 옆에 작게 적어 "(검토본)" PDF로 내보냄. 노트는 그대로임. 제출본에는 끄기.' : '연결 기록이 있는 노트에서만 쓸 수 있음.')
+    new Setting(contentEl).setName('Include review marks')
+      .setDesc(this.canAppendix ? 'Exports a "(review copy)" PDF with each claim\'s state and where its support is in the margin beside it, and each slot beside its line. The note is not changed. Turn off for a submitted copy.' : 'Only for notes with recorded links.')
       .addToggle((t) => t.setValue(false).setDisabled(!this.canAppendix).onChange((v) => { this.appendix = v; }));
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
-    const go = bar.createEl('button', { cls: 'mod-cta', text: 'PDF로 내보내기' });
+    const go = bar.createEl('button', { cls: 'mod-cta', text: 'Export to PDF' });
     go.onClickEvent(async () => {
       this.close();
       if (this.appendix) return this.plugin.exportReviewCopy(this.file);
@@ -669,38 +670,38 @@ class ExportCheckModal extends Modal {
       if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
       this.plugin.pdfExport(this.file);
     });
-    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+    bar.createEl('button', { text: 'Close' }).onClickEvent(() => this.close());
   }
   onClose() { this.contentEl.empty(); }
 }
 
-// PDF review comments of a note: each with its sentence (고침 when the sentence was rewritten since, 그대로 when not,
-// 문장 못 찾음 when it is gone); a row goes to the sentence.
+// PDF review comments of a note: each with its sentence (revised when the sentence was rewritten since, unchanged when
+// not, sentence not found when it is gone); a row goes to the sentence.
 class ReviewModal extends Modal {
   constructor(app, plugin, file, rows, title) { super(app); this.plugin = plugin; this.file = file; this.rows = rows; this.title = title; }
   onOpen() {
     const { contentEl, titleEl } = this;
-    titleEl.setText(this.title || 'PDF 검토 의견');
+    titleEl.setText(this.title || 'PDF review comments');
     contentEl.addClass('wt-export');
     const n = (f) => this.rows.filter(f).length;
-    contentEl.createDiv({ cls: 'wt-export-sum', text: this.rows.length ? `의견 ${this.rows.length} · 그대로 ${n((x) => x.q && !x.changed)} · 고침 ${n((x) => x.changed)} · 문장 못 찾음 ${n((x) => !x.q)}` : 'PDF에 검토 의견이 없음' });
+    contentEl.createDiv({ cls: 'wt-export-sum', text: this.rows.length ? `comments ${this.rows.length} · unchanged ${n((x) => x.q && !x.changed)} · revised ${n((x) => x.changed)} · sentence not found ${n((x) => !x.q)}` : 'No review comments in the PDF' });
     for (const x of this.rows) {
       const row = contentEl.createDiv({ cls: 'wt-export-row wt-review' + (x.changed ? ' is-fixed' : '') });
       row.createSpan({ cls: 'wt-export-line', text: x.q ? 'L' + (x.q.line + 1) : '—' });
-      row.createSpan({ cls: 'wt-export-kind', text: x.changed ? '고침' : x.q ? '그대로' : '못 찾음' });
+      row.createSpan({ cls: 'wt-export-kind', text: x.changed ? 'revised' : x.q ? 'unchanged' : 'not found' });
       const body = row.createDiv({ cls: 'wt-export-msg' });
-      body.createDiv({ text: `${x.r.id} · ${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
+      body.createDiv({ text: `${x.r.id} · p. ${x.r.page} ${enLabel(x.r.type)}${x.r.author ? ' · ' + x.r.author : ''}${x.r.comment ? ': ' + x.r.comment : ''}` });
       if (x.r.quote) body.createDiv({ cls: 'wt-why', text: '“' + x.r.quote + '”' });
       if (x.q) row.onClickEvent(() => { this.close(); this.plugin.jump(this.file, x.q.line, false, x.q.from); });
     }
     const bar = contentEl.createDiv({ cls: 'modal-button-container' });
-    bar.createEl('button', { text: '닫기' }).onClickEvent(() => this.close());
+    bar.createEl('button', { text: 'Close' }).onClickEvent(() => this.close());
   }
   onClose() { this.contentEl.empty(); }
 }
 
 class PaperSuggest extends SuggestModal {
-  constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('논문 고르기'); }
+  constructor(app, plugin) { super(app); this.plugin = plugin; this.setPlaceholder('Choose a paper'); }
   getSuggestions(q) { return this.plugin.papers().filter((x) => (x.name + x.main).toLowerCase().includes(q.toLowerCase())); }
   renderSuggestion(x, el) { el.createDiv({ text: x.name }); el.createDiv({ cls: 'wt-sub', text: x.main }); }
   onChooseSuggestion(x) { this.plugin.openPaper(x.main); }
@@ -709,7 +710,7 @@ class PaperSuggest extends SuggestModal {
 class PaperView extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; this.main = null; this.file = null; this.cur = null; }
   getViewType() { return PAPER_VIEW; }
-  getDisplayText() { return this.file ? px().basename(this.file) : '논문'; }
+  getDisplayText() { return this.file ? px().basename(this.file) : 'Paper'; }
   getIcon() { return 'file-text'; }
   getState() { return { main: this.main, file: this.file }; }
   async setState(st, res) { this.main = st.main; this.file = st.file || st.main; this.cur = null; this.watch(); this.render(); return super.setState(st, res); }
@@ -721,8 +722,8 @@ class PaperView extends ItemView {
   graph() { return this.plugin.paperGraph(this.file); }
   render() {
     const el = this.contentEl; el.empty(); el.addClass('wt'); el.addClass('wt-paper');
-    if (!this.file) { el.createDiv({ cls: 'wt-empty', text: '명령 "Open paper"로 논문을 고름' }); return; }
-    let g; try { g = this.graph(); } catch (e) { el.createDiv({ cls: 'wt-empty', text: '읽지 못함: ' + e.message }); return; }
+    if (!this.file) { el.createDiv({ cls: 'wt-empty', text: 'Choose a paper with the command "Open paper"' }); return; }
+    let g; try { g = this.graph(); } catch (e) { el.createDiv({ cls: 'wt-empty', text: 'Could not read: ' + e.message }); return; }
     this.g = g;
     // toolbar: files of the paper, compile, PDF
     const bar = el.createDiv({ cls: 'wt-top' });
@@ -731,9 +732,9 @@ class PaperView extends ItemView {
     let files = [this.main]; try { files = files.concat(texInputs(fsx().readFileSync(this.main, 'utf8')).map((f) => px().join(dir, f)).filter((f) => fsx().existsSync(f))); } catch (e) {}
     for (const f of files) { const o = sel.createEl('option', { text: px().relative(dir, f), value: f }); if (f === this.file) o.selected = true; }
     sel.onchange = () => this.leaf.setViewState({ type: PAPER_VIEW, state: { main: this.main, file: sel.value } });
-    const cb = bar.createEl('button', { cls: 'wt-ok', text: '컴파일' }); cb.onclick = () => this.plugin.compile(this.main, cb);
+    const cb = bar.createEl('button', { cls: 'wt-ok', text: 'Compile' }); cb.onclick = () => this.plugin.compile(this.main, cb);
     const pb = bar.createEl('button', { cls: 'wt-ok', text: 'PDF' }); pb.onclick = () => this.plugin.openPdf(this.main, true);
-    el.createDiv({ cls: 'wt-mode', text: `문장 ${g.sents.length} · 기록된 연결 ${g.edges.length}${g.ext.length ? ' · 다른 노트 ' + g.ext.length : ''}${g.lost ? ' · 사라진 연결 ' + g.lost : ''}${g.edges.length || g.ext.length ? '' : ' · 기록 없음(쓰는 에이전트가 wt.js links로 남김)'}` });
+    el.createDiv({ cls: 'wt-mode', text: `sentences ${g.sents.length} · recorded links ${g.edges.length}${g.ext.length ? ' · other notes ' + g.ext.length : ''}${g.lost ? ' · lost links ' + g.lost : ''}${g.edges.length || g.ext.length ? '' : ' · no record (the writing agent adds links with wt.js links)'}` });
     this.box = el.createDiv({ cls: 'wt-paper-cur' });
     // source: each line, sentences as spans (a sentence over several lines has one span per line)
     const src = el.createDiv({ cls: 'wt-paper-src' }), lines = g.text.split('\n');
@@ -759,7 +760,7 @@ class PaperView extends ItemView {
       if (!L.length) body.setText(' ');
     });
     if (this.cur != null && this.cur < g.sents.length) this.mark(this.cur);
-    else this.box.createDiv({ cls: 'wt-empty', text: '문장을 누르면 이어진 문장이 보임' });
+    else this.box.createDiv({ cls: 'wt-empty', text: 'Click a sentence to see its links' });
   }
   // draw sentence i as current, with its links (called by plugin.paperSelect)
   mark(i) {
@@ -782,13 +783,13 @@ class PaperView extends ItemView {
     }
     // the box above the source: this sentence and its links, other notes included
     const q = g.sents[i], box = this.box; box.empty();
-    const hb = box.createDiv({ cls: 'wt-block' }); hb.createDiv({ cls: 'wt-head', text: '현재 문장' });
+    const hb = box.createDiv({ cls: 'wt-block' }); hb.createDiv({ cls: 'wt-head', text: 'Current sentence' });
     if (q.head) hb.createDiv({ cls: 'wt-place', text: q.head });
     hb.createDiv({ cls: 'wt-quote', text: q.text.slice(0, 400) });
     const L = linkIntents(g.paras, g.rec, null).byPara.get(q.para);
-    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: '문단의 의도' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
+    if (L && L.intent) { const it = hb.createDiv({ cls: 'wt-intent' }); it.createSpan({ cls: 'wt-intent-k', text: 'Paragraph intent' }); it.createSpan({ cls: 'wt-intent-v', text: L.intent }); }
     if (links.list.length || links.notes.length) {
-      const lb = box.createDiv({ cls: 'wt-block' }); lb.createDiv({ cls: 'wt-head', text: `이어진 문장 ${links.list.length + links.notes.length}` });
+      const lb = box.createDiv({ cls: 'wt-block' }); lb.createDiv({ cls: 'wt-head', text: `Linked sentences ${links.list.length + links.notes.length}` });
       this.plugin.linkRows(lb, this.main, this.file, i, links, true);
     }
   }
@@ -833,8 +834,8 @@ class PdfView extends ItemView {
   }
   async render() {
     const el = this.contentEl; el.empty(); el.addClass('wt-pdf');
-    if (!this.pdf || !fsx().existsSync(this.pdf)) { el.createDiv({ cls: 'wt-empty', text: this.note ? 'PDF가 없음: 노트를 다시 내보낸 뒤 열기' : 'PDF가 없음: 먼저 컴파일' }); return; }
-    // no toolbar: pinch to zoom, click a sentence for its links (shown in the 추적 panel)
+    if (!this.pdf || !fsx().existsSync(this.pdf)) { el.createDiv({ cls: 'wt-empty', text: this.note ? 'No PDF: export the note again, then open it' : 'No PDF: compile first' }); return; }
+    // no toolbar: pinch to zoom, click a sentence for its links (shown in the tracker panel)
     this.zbar = null;
     const pdfjs = await loadPdfJs();
     this.doc = await pdfjs.getDocument({ data: new Uint8Array(fsx().readFileSync(this.pdf)) }).promise;
@@ -913,7 +914,7 @@ class PdfView extends ItemView {
     const sents = this.plugin.graph(this.note, text).sents; this.sents.set(this.note, sents);
     let from = 0;
     for (const q of sents) {
-      // a caption's own prefix (`표:`, `Figure:`) prints as the theme's label (`Tab. 1.`), so it is left out
+      // a caption's own prefix (`표:` (table), `Figure:`) prints as the theme's label (`Tab. 1.`), so it is left out
       const t = normLetters(plain(q.text).replace(/^(표|그림|Table|Figure|Tab\.|Fig\.)\s*[:：]\s*/, '')); if (t.length < 8) continue;
       let at = this.norm.indexOf(t.slice(0, 40), Math.max(0, from - 2000)), off = 0;
       if (at < 0) { at = this.norm.indexOf(t.slice(0, 40)); }
@@ -953,17 +954,17 @@ class PdfView extends ItemView {
         if (best) return pick(best[0]);
       }
     }
-    if (this.note) { new Notice('이 자리는 노트 문장과 맞추지 못함'); return; }
+    if (this.note) { new Notice('Could not match this place to a sentence of the note'); return; }
     const st = await this.synctexAt(n, x, y);
     if (st) return pick(st);
     const cap = this.captionNear(n, x, y);
     if (cap) return pick(cap);
-    new Notice('이 자리는 원고 문장과 맞추지 못함');
+    new Notice('Could not match this place to a sentence of the paper');
   }
   // review comments in the PDF (sticky notes, highlights, underlines, strike-outs, text boxes), each with the
   // sentence it sits on: the sentence holding most of the marked text, or for a note pinned to a point, the nearest text
   async readReviews() {
-    const out = [], kinds = { Text: '메모', FreeText: '글상자', Highlight: '강조', Underline: '밑줄', StrikeOut: '취소선', Squiggly: '물결' };
+    const out = [], kinds = { Text: '메모', FreeText: '글상자', Highlight: '강조', Underline: '밑줄', StrikeOut: '취소선', Squiggly: '물결' };  // stored type keys (shown in English via LABEL)
     const keyAt = (it) => { const at = it.n0 + Math.floor((it.n1 - it.n0) / 2); let best = null; for (const [k, r] of this.ranges) if (r.sp === 'l' && at >= r.a && at < r.b && (!best || r.a > best[1])) best = [k, r.a]; return best ? best[0] : null; };
     for (const b of this.boxes || []) {
       let anns = []; try { anns = await b.page.getAnnotations(); } catch (e) { continue; }
@@ -1067,9 +1068,9 @@ class TrackerSettings extends PluginSettingTab {
   display() {
     const el = this.containerEl; el.empty();
     const p = this.plugin;
-    new Setting(el).setName('항상 표시').setDesc('오른쪽 사이드바에 추적 탭을 늘 둠. 닫혀도 다시 만듦').addToggle((t) => t.setValue(p.data.autoOpen).onChange(async (v) => { p.data.autoOpen = v; await p.saveData(p.data); }));
-    new Setting(el).setName('PDF 내보내기 전에 점검').setDesc('Obsidian의 PDF로 내보내기를 누르면 점검 창(깨짐·미완성·확인, 분량, 검토용 부록)이 먼저 뜸. 창에서 바로 내보낼 수 있음').addToggle((t) => t.setValue(p.data.checkOnExport).onChange(async (v) => { p.data.checkOnExport = v; await p.saveData(p.data); }));
-    new Setting(el).setName('문장 연결 표시').setDesc('편집 화면에서 커서를 둔 문장과 이어진 문장에 밑줄과 관계 이름을 붙임').addToggle((t) => t.setValue(p.data.sentOn).onChange(async (v) => { p.data.sentOn = v; await p.saveData(p.data); p.redraw(); }));
+    new Setting(el).setName('Always show').setDesc('Keep the tracker tab in the right sidebar; it is reopened if closed.').addToggle((t) => t.setValue(p.data.autoOpen).onChange(async (v) => { p.data.autoOpen = v; await p.saveData(p.data); }));
+    new Setting(el).setName('Check before PDF export').setDesc('Obsidian\'s Export to PDF first opens a check window (broken, unfinished, check, length, review marks). You can export from that window.').addToggle((t) => t.setValue(p.data.checkOnExport).onChange(async (v) => { p.data.checkOnExport = v; await p.saveData(p.data); }));
+    new Setting(el).setName('Show sentence links').setDesc('In the editor, underline the sentences linked to the one under the cursor and label them with the relation.').addToggle((t) => t.setValue(p.data.sentOn).onChange(async (v) => { p.data.sentOn = v; await p.saveData(p.data); p.redraw(); }));
   }
 }
 
@@ -1182,7 +1183,7 @@ module.exports = class WritingTracker extends Plugin {
     let pdf = this.data.notePdf[file.path];
     if (choose || !pdf || !fsx().existsSync(pdf)) {
       const { remote } = require('electron');
-      const r = await remote.dialog.showOpenDialog({ title: '이 노트에서 내보낸 PDF', defaultPath: pdf || px().join(require('os').homedir(), 'Downloads', file.basename + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
+      const r = await remote.dialog.showOpenDialog({ title: 'PDF exported from this note', defaultPath: pdf || px().join(require('os').homedir(), 'Downloads', file.basename + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
       if (r.canceled || !r.filePaths.length) return;
       pdf = r.filePaths[0]; this.data.notePdf[file.path] = pdf; await this.saveData(this.data);
     }
@@ -1211,8 +1212,8 @@ module.exports = class WritingTracker extends Plugin {
       added++;
     }
     if (added) { const fs = require('fs'), p = this.recFile(file.path); fs.mkdirSync(require('path').dirname(p), { recursive: true }); rec.updated = new Date().toISOString().slice(0, 16); fs.writeFileSync(p, JSON.stringify(rec, null, 1) + '\n'); this.graphs.delete(file.path); }
-    new Notice(`PDF 검토 의견 ${found.length}개 중 새 의견 ${added}개를 기록함`);
-    this.showReviews(file, `PDF 검토 의견 (새 의견 ${added})`);
+    new Notice(`Recorded ${added} new of ${found.length} PDF review comments`);
+    this.showReviews(file, `PDF review comments (${added} new)`);
   }
   async showReviews(file, title) {
     const text = await this.app.vault.cachedRead(file), sents = this.graph(file.path, text).sents;
@@ -1247,7 +1248,7 @@ module.exports = class WritingTracker extends Plugin {
     try { (this.origPrintToPdf || view.printToPdf).call(view); } finally { this.bypassExport = false; }
   }
 
-  // 내보내기 전 점검: the note's text checks plus, for a recorded note, its claims without what their kind needs
+  // Check before export: the note's text checks plus, for a recorded note, its claims without what their kind needs
   async exportCheck(file) {
     const text = await this.app.vault.cachedRead(file);
     let rec = null; try { rec = JSON.parse(require('fs').readFileSync(this.recFile(file.path), 'utf8')); } catch (e) {}
@@ -1256,14 +1257,14 @@ module.exports = class WritingTracker extends Plugin {
       const g = this.graph(file.path, text);
       if (g.recorded) {
         const treeOf = (i) => proofTree('#' + i, (k) => supportersIn(g.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type })));
-        for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
+        for (const r of claimReport(g.sents, g.paras, rec, g.edges, treeOf, g.ext)) if (r.st.state === '부족') items.push({ line: r.q.line, group: 'check', kind: 'claim', msg: `unsupported (${enLabel(r.kind)}): ${r.q.text.slice(0, 50)} — ${r.st.note}` });
       }
     } catch (e) { console.error('writing-tracker: export check claims', e); }
     let pages = null;
     try {
       pages = await this.measureSections(file, text);
-      for (const x of pages.per) if (x.budget != null && x.pages > x.budget) items.push({ line: x.line || 0, group: '확인', kind: '분량', msg: `${x.name}: 약 ${x.pages.toFixed(1)}쪽, 목표 ${x.budget}쪽을 넘음` });
-      if (pages.totalBudget && pages.total > pages.totalBudget) items.push({ line: 0, group: '확인', kind: '분량', msg: `전체 약 ${pages.total.toFixed(1)}쪽, 목표 ${pages.totalBudget}쪽을 넘음` });
+      for (const x of pages.per) if (x.budget != null && x.pages > x.budget) items.push({ line: x.line || 0, group: 'check', kind: 'length', msg: `${x.name}: about ${x.pages.toFixed(1)} pages, over the target of ${x.budget}` });
+      if (pages.totalBudget && pages.total > pages.totalBudget) items.push({ line: 0, group: 'check', kind: 'length', msg: `whole note about ${pages.total.toFixed(1)} pages, over the target of ${pages.totalBudget}` });
     } catch (e) { console.error('writing-tracker: section pages', e); }
     items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
     let canAppendix = false; try { canAppendix = this.graph(file.path, text).recorded; } catch (e) {}
@@ -1288,10 +1289,10 @@ module.exports = class WritingTracker extends Plugin {
       const ev = (r.st.evidence || []).map((n) => g.sents[Number(String(n.key).slice(1))]).filter(Boolean);
       const heads = [...new Set(ev.map((z) => z.head).filter(Boolean))];
       let note;
-      if (r.st.state === '갖춤') note = ev.length ? `근거: ${heads.slice(0, 2).join(', ') || '이 절'}${heads.length > 2 ? ` 외 ${heads.length - 2}` : ''}` : r.st.note;
+      if (r.st.state === '갖춤') note = ev.length ? `evidence: ${heads.slice(0, 2).join(', ') || 'this section'}${heads.length > 2 ? ` +${heads.length - 2}` : ''}` : r.st.note;
       else note = r.st.note;
       const cls = r.st.state === '부족' ? 'wt-rv is-weak' : r.st.state === '예정' ? 'wt-rv is-planned' : 'wt-rv';
-      put(q.line, q.to, `<span class="${cls}"><b>${cid.get(q.i)} ${esc(r.st.state)}</b> · ${esc(note)}</span>`);
+      put(q.line, q.to, `<span class="${cls}"><b>${cid.get(q.i)} ${esc(enLabel(r.st.state))}</b> · ${esc(note)}</span>`);
     }
     // evidence sentences: which claims they hold up (the claims whose proof chain reaches them), so a reader can go from
     // the evidence back to the claim as well as from the claim to its evidence
@@ -1308,9 +1309,9 @@ module.exports = class WritingTracker extends Plugin {
     for (const [j, cs] of holds) {
       const q = g.sents[j]; if (q.kind !== 'text' || /^\s*\|/.test(lines[q.line] || '')) continue;
       const ids = cs.map((c) => cid.get(c.i)).filter(Boolean);
-      put(q.line, q.to, `<span class="wt-rv is-support"><b>↑ 받침</b> ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` 외 ${ids.length - 4}` : ''}</span>`);
+      put(q.line, q.to, `<span class="wt-rv is-support"><b>↑ supports</b> ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` +${ids.length - 4}` : ''}</span>`);
     }
-    for (const z of (rec && rec.slots) || []) if (!z.fill && z.line && lines[z.line - 1] != null) put(z.line - 1, lines[z.line - 1].length, `<span class="wt-rv is-slot"><b>빈칸</b> · ${esc(z.desc)}</span>`);
+    for (const z of (rec && rec.slots) || []) if (!z.fill && z.line && lines[z.line - 1] != null) put(z.line - 1, lines[z.line - 1].length, `<span class="wt-rv is-slot"><b>slot</b> · ${esc(z.desc)}</span>`);
     for (const [ln, xs] of at) {
       let L = lines[ln];
       for (const x of xs.sort((a, b) => b.ch - a.ch)) L = L.slice(0, x.ch) + x.html + L.slice(x.ch);
@@ -1353,7 +1354,7 @@ module.exports = class WritingTracker extends Plugin {
       const y = new Map(ns.map((n, k) => [n.p.idx, TOP + k * RH + RH / 2]));
       const H = TOP + ns.length * RH + 4;
       const parts = [];
-      if (first) parts.push(`<text x="0" y="9" font-size="8" fill="#8a7f7b">문서 지도 · 점: 문단 역할, 빨강: 받침 부족</text><text x="0" y="19" font-size="8" fill="#8a7f7b">호: 이 절 안의 연결 · ↔: 다른 절</text>`);
+      if (first) parts.push(`<text x="0" y="9" font-size="8" fill="#8a7f7b">Document map · dot: paragraph role, red: unsupported</text><text x="0" y="19" font-size="8" fill="#8a7f7b">arcs: links in this section · ↔: other sections</text>`);
       for (const [u, v] of links) {
         if (!y.has(u) || !y.has(v)) continue;
         const ya = y.get(u), yb = y.get(v), d = Math.min(AX - 6, 6 + Math.sqrt(Math.abs(yb - ya)) * 2.4);
@@ -1372,14 +1373,14 @@ module.exports = class WritingTracker extends Plugin {
     return out;
   }
 
-  // Export the note with the margin notes: a temporary copy beside it ("<name> (검토본)"), exported with Obsidian's own
+  // Export the note with the margin notes: a temporary copy beside it ("<name> (review copy)"), exported with Obsidian's own
   // Export to PDF, then removed once the export is done or cancelled; the note itself is never changed.
   async exportReviewCopy(file) {
     const text = await this.app.vault.read(file);
     const marked = this.reviewMarked(file, text, await this.readRec(file));
-    if (!marked) { new Notice('연결 기록이 없어 검토용 표시를 만들 수 없음'); return; }
+    if (!marked) { new Notice('No recorded links, so no review marks can be made'); return; }
     const dir = file.parent && file.parent.path !== '/' ? file.parent.path + '/' : '';
-    const path = dir + file.basename + ' (검토본).md';
+    const path = dir + file.basename + ' (review copy).md';
     const old = this.app.vault.getAbstractFileByPath(path); if (old) await this.app.vault.delete(old);
     const tmp = await this.app.vault.create(path, marked);
     // the copy's own cssclass makes room in the right margin for the notes (official frontmatter API, copy only)
@@ -1448,7 +1449,7 @@ module.exports = class WritingTracker extends Plugin {
       const heads = [...el.querySelectorAll('h2')].map((h) => ({ name: h.textContent.trim(), y: h.getBoundingClientRect().top - top0 }));
       const srcHeads = []; body.split('\n').forEach((l, k) => { if (/^##\s/.test(l)) srcHeads.push(k + skip); });
       const per = [];
-      if (heads.length && heads[0].y > 40) per.push({ name: '(첫 절 앞)', pages: heads[0].y / setup.height, budget: null, line: skip });
+      if (heads.length && heads[0].y > 40) per.push({ name: '(before the first section)', pages: heads[0].y / setup.height, budget: null, line: skip });
       heads.forEach((h, i) => {
         const end = i + 1 < heads.length ? heads[i + 1].y : H, key = (/^(\d+)/.exec(h.name) || [])[1];
         const lim = key != null && budget[key] != null ? Number(budget[key]) : null;
@@ -1549,15 +1550,15 @@ module.exports = class WritingTracker extends Plugin {
     this.app.workspace.revealLeaf(leaf);
   }
   compile(main, btn) {
-    if (btn) { btn.setText('컴파일 중…'); btn.disabled = true; }
+    if (btn) { btn.setText('Compiling…'); btn.disabled = true; }
     require('child_process').execFile('latexmk', ['-pdf', '-interaction=nonstopmode', '-synctex=1', px().basename(main)], { cwd: px().dirname(main), env: TEX_ENV(), maxBuffer: 64 << 20, timeout: 300000 }, (err) => {
-      if (btn) { btn.setText('컴파일'); btn.disabled = false; }
+      if (btn) { btn.setText('Compile'); btn.disabled = false; }
       if (err) {
         let log = ''; try { log = fsx().readFileSync(main.replace(/\.tex$/, '.log'), 'utf8'); } catch (e) {}
         const errs = log.split('\n').filter((l) => l.startsWith('! ')).slice(0, 5).join('\n');
-        new Notice('컴파일 실패\n' + (errs || String(err.message).slice(0, 200)), 10000); return;
+        new Notice('Compile failed\n' + (errs || String(err.message).slice(0, 200)), 10000); return;
       }
-      new Notice('컴파일 끝');
+      new Notice('Compile done');
       for (const l of this.app.workspace.getLeavesOfType(PDF_VIEW)) if (l.view.pdf === this.pdfOf(main)) l.view.render();
     });
   }
@@ -1615,10 +1616,10 @@ module.exports = class WritingTracker extends Plugin {
     }
     return out.concat(plannedSupporters(g.planned || [], i, g.me));
   }
-  // 증명 사슬, one step at a time (2026-12-01 user: 문장을 다 적으니 보기 어려움 → 눌러서 따라가기).
+  // Proof chain, one step at a time (2026-12-01 user: listing every sentence was hard to read → click to follow).
   // Head: the trail from where the walk started (click a step to go back) and the verdict. Below: only the sentences
   // that directly support the current one, grouped by relation, each named by its recorded reason (full sentence on
-  // hover); ● marks a branch that reaches evidence (근거·예시 or a cited sentence). A click steps down: the editor goes
+  // hover); ● marks a branch that reaches evidence (evidence, an example or a cited sentence). A click steps down: the editor goes
   // to that sentence and it becomes the current one.
   proofBlock(parent, tree, root, textOf, onPick, en) {
     if (!tree.length) return;
@@ -1641,8 +1642,8 @@ module.exports = class WritingTracker extends Plugin {
     const direct = kids(root);
     const b = parent.createDiv({ cls: 'wt-block wt-proof' });
     const head = b.createDiv({ cls: 'wt-head wt-proof-head' });
-    head.createSpan({ text: '증명 사슬' });
-    head.createSpan({ cls: 'wt-proof-state is-' + ({ 증명됨: 'ok', '인용 근거': 'cite', '근거 예정': 'plan' }[st.state] || 'none'), text: st.state });
+    head.createSpan({ text: 'Proof chain' });
+    head.createSpan({ cls: 'wt-proof-state is-' + ({ 증명됨: 'ok', '인용 근거': 'cite', '근거 예정': 'plan' }[st.state] || 'none'), text: enLabel(st.state) });
     const byType = new Map();
     for (const n of direct) { const t = name(n.type); if (!byType.has(t)) byType.set(t, []); byType.get(t).push(n); }
     head.createSpan({ cls: 'wt-proof-count', text: [...byType].map(([t, l]) => `${t} ${l.length}`).join(' · ') });
@@ -1655,7 +1656,7 @@ module.exports = class WritingTracker extends Plugin {
         if (k < trail.length - 1) c.onclick = () => onPick(x.key);
       });
     }
-    const ORDER = ['근거', '예시', '이유', '응답', '부연', '바탕', 'evidence', 'example', 'reason', 'answers', 'elaborates', 'detail'];
+    const ORDER = ['evidence', 'example', 'reason', 'answers', 'elaborates', 'detail'];
     const groups = [...byType].sort((p, q) => { const i = ORDER.indexOf(p[0]), j = ORDER.indexOf(q[0]); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
     for (const [t, list] of groups) {
       const g = b.createDiv({ cls: 'wt-proof-group' });
@@ -1665,9 +1666,9 @@ module.exports = class WritingTracker extends Plugin {
         const info = n.planned ? { text: (n.info ? n.info.desc : n.key.slice(5)), line: null } : tx(n.key);
         const r = g.createDiv({ cls: 'wt-proof-step' + (n.planned ? ' is-slot' : '') + (reach.get(n.key) ? ' is-reach' : '') });
         r.createSpan({ cls: 'wt-proof-dot', text: n.planned ? '◌' : reach.get(n.key) ? '●' : '○' });
-        const label = n.planned ? '빈칸 · ' + short(info.text, 30) : (n.why ? short(n.why, 40) : short(info.text, 40));
+        const label = n.planned ? 'slot · ' + short(info.text, 30) : (n.why ? short(n.why, 40) : short(info.text, 40));
         r.createSpan({ cls: 'wt-proof-label', text: label });
-        if (cited(n)) r.createSpan({ cls: 'wt-proof-cite', text: '인용' });
+        if (cited(n)) r.createSpan({ cls: 'wt-proof-cite', text: 'cited' });
         const more = kids(n.key).length;
         const meta = [info.line != null ? 'L' + (info.line + 1) : '', more ? `› ${more}` : ''].filter(Boolean).join('  ');
         if (meta) r.createSpan({ cls: 'wt-proof-meta', text: meta });
@@ -1676,11 +1677,11 @@ module.exports = class WritingTracker extends Plugin {
       }
     }
   }
-  // 근거 없는 주장: claims of the paper (all its files) or of a note with no support
+  // Claims without support: claims of the paper (all its files) or of a note with no support
   unprovedBlock(parent, list, onPick) {
     if (!list.length) return;
     const b = parent.createDiv({ cls: 'wt-block' });
-    const d = b.createEl('details'); d.createEl('summary', { cls: 'wt-head', text: `받침 부족한 주장 ${list.length}` });
+    const d = b.createEl('details'); d.createEl('summary', { cls: 'wt-head', text: `Unsupported claims ${list.length}` });
     for (const x of list) { const r = d.createDiv({ cls: 'wt-row' }); const body = r.createDiv({ cls: 'wt-rel-body' }); if (x.place) body.createDiv({ cls: 'wt-rel-src', text: x.place }); body.createDiv({ cls: 'wt-line', text: x.text.slice(0, 150) }); if (x.note) body.createDiv({ cls: 'wt-why', text: x.note }); r.onclick = () => onPick(x.key); }
   }
   paperFiles(main) { const dir = px().dirname(main); let files = [main]; try { files = files.concat(texInputs(fsx().readFileSync(main, 'utf8')).map((f) => px().join(dir, f)).filter((f) => fsx().existsSync(f))); } catch (e) {} return files; }
@@ -1748,7 +1749,7 @@ module.exports = class WritingTracker extends Plugin {
   sideLeaf() { return this.app.workspace.getLeavesOfType(VIEW).find((l) => l.getRoot() === this.app.workspace.rightSplit); }
   wideLeaf() { return this.app.workspace.getLeavesOfType(VIEW).find((l) => l.getRoot() === this.app.workspace.rootSplit); }
 
-  // Keep one tracker tab in the right sidebar at all times (setting "항상 표시").
+  // Keep one tracker tab in the right sidebar at all times (setting "Always show").
   async ensureSide(reveal = false) {
     const sides = this.app.workspace.getLeavesOfType(VIEW).filter((l) => l.getRoot() === this.app.workspace.rightSplit);
     sides.slice(1).forEach((l) => l.detach());
@@ -1802,7 +1803,7 @@ module.exports = class WritingTracker extends Plugin {
         const dl = a.defs.get(r.id); if (dl == null) continue;
         const dt = (a.units.find((u) => u.line === dl) || {}).text || '';
         if (store[r.id] == null) { store[r.id] = dt; dirty = true; continue; }
-        if (store[r.id] !== dt) for (const u of r.list) if (u.line !== dl) out.push({ id: r.id, unit: u, reason: `${r.id}의 정의 줄이 바뀜` });
+        if (store[r.id] !== dt) for (const u of r.list) if (u.line !== dl) out.push({ id: r.id, unit: u, reason: `definition line of ${r.id} changed` });
       }
       if (dirty) await this.saveData(this.data);
     } else {
@@ -1811,7 +1812,7 @@ module.exports = class WritingTracker extends Plugin {
         const src = this.app.vault.getAbstractFileByPath(r.id);
         if (!(src instanceof TFile)) continue;
         const base = acks[r.id] != null ? acks[r.id] : file.stat.mtime;
-        if (src.stat.mtime > base) for (const u of r.list) out.push({ id: r.id, unit: u, reason: `원천이 ${new Date(src.stat.mtime).toLocaleString()}에 바뀜` });
+        if (src.stat.mtime > base) for (const u of r.list) out.push({ id: r.id, unit: u, reason: `source changed ${new Date(src.stat.mtime).toLocaleString()}` });
       }
     }
     return out;
@@ -1836,19 +1837,19 @@ module.exports = class WritingTracker extends Plugin {
     const out = {}; let dirty = false;
     for (const f of a.findings) {
       const t = clean(f.unit.text);
-      if (store[f.id] == null) { store[f.id] = t; dirty = true; out[f.id] = '그대로'; }
-      else out[f.id] = store[f.id] === t ? '그대로' : '고침';
+      if (store[f.id] == null) { store[f.id] = t; dirty = true; out[f.id] = 'unchanged'; }
+      else out[f.id] = store[f.id] === t ? 'unchanged' : 'revised';
     }
     if (dirty) this.saveData(this.data);
     return out;
   }
   async exportGlossary(file, a) {
-    const rows = a.glossary.map((g) => `| ${g.term} | ${clean(g.unit.text).replace(/\|/g, '/').slice(0, 300)} | ${g.defined ? '' : '설명 없음'} |`);
-    const body = `# 용어 사전 — ${file.basename}\n\n| 용어 | 처음 나온 줄 | 비고 |\n| --- | --- | --- |\n${rows.join('\n')}\n`;
-    const path = `${file.parent ? file.parent.path + '/' : ''}${file.basename} — 용어 사전.md`;
+    const rows = a.glossary.map((g) => `| ${g.term} | ${clean(g.unit.text).replace(/\|/g, '/').slice(0, 300)} | ${g.defined ? '' : 'no explanation'} |`);
+    const body = `# Glossary — ${file.basename}\n\n| Term | First line | Note |\n| --- | --- | --- |\n${rows.join('\n')}\n`;
+    const path = `${file.parent ? file.parent.path + '/' : ''}${file.basename} — glossary.md`;
     const ex = this.app.vault.getAbstractFileByPath(path);
     if (ex instanceof TFile) await this.app.vault.modify(ex, body); else await this.app.vault.create(path, body);
-    new Notice(`용어 사전을 ${path}에 씀`);
+    new Notice(`Glossary written to ${path}`);
   }
   changedSince(file, a) {
     const cp = this.data.checkpoints[file.path];

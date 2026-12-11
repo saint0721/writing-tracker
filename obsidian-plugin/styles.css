@@ -325,16 +325,16 @@
 .wt .wt-proof-row:hover { background: var(--background-modifier-hover); }
 .wt details > summary.wt-head { cursor: pointer; list-style: none; }
 
-/* 주장 점검: unproven claims stand out */
+/* Claim check: unproven claims stand out */
 .wt .is-slot .wt-tag { border-style: dotted; color: var(--text-muted); }
 .wt .wt-proof-row.is-slot { cursor: default; opacity: 0.85; }
-/* 문서 지도: reference list and skipped sections (검토 메모) folded under the map */
+/* Document map: reference list and skipped sections (review memos) folded under the map */
 .wt-fold { margin-top: 6px; }
 .wt-fold-head { padding: 3px 6px; font-size: 0.86em; font-weight: 700; color: var(--text-muted); cursor: pointer; border-left: 3px solid var(--background-modifier-border); user-select: none; }
 .wt-fold-head:hover { color: var(--wt-ink); background: var(--wt-tint); }
 .wt-fold-row { height: 21px; line-height: 21px; padding-left: 14px; }
 
-/* 증명 사슬 (2026-12-01): one step at a time — trail, verdict, direct supporters by relation named by their reason */
+/* Proof chain (2026-12-01): one step at a time — trail, verdict, direct supporters by relation named by their reason */
 .wt .wt-proof-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .wt .wt-proof-state { font-size: 0.85em; padding: 0 6px; border: 1px solid var(--background-modifier-border); border-radius: 3px; font-weight: 600; }
 .wt .wt-proof-state.is-ok { color: var(--wt-ink); border-color: var(--wt-accent); }
@@ -360,7 +360,7 @@
 .wt .wt-proof-cite { flex: none; font-size: 0.75em; padding: 0 4px; border: 1px dashed var(--text-faint); border-radius: 3px; color: var(--text-muted); }
 .wt .wt-proof-step.is-slot { cursor: default; opacity: 0.8; }
 
-/* 주장 점검 by kind (2026-12-01) */
+/* Claim check by kind (2026-12-01) */
 .wt .wt-claim-miss { color: var(--wt-accent); }
 
 /* reading view: the same marks as the editor, drawn as CSS highlights */
@@ -368,11 +368,12 @@
 ::highlight(wt-rv-rel) { text-decoration: underline 1.5px color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 70%, transparent); text-underline-offset: 4px; }
 .markdown-preview-view [data-wt-ls] { cursor: text; }
 
-/* 문서 지도 (2026-12-01): paragraph rows under foldable ## sections, role dots, faint arcs */
+/* Document map (2026-12-01): paragraph rows under foldable ## sections, role dots, faint arcs */
 .wt .wt-map-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0 2px; font-size: 0.78em; color: var(--text-muted); }
 .wt .wt-map-leg { display: inline-flex; align-items: center; gap: 4px; }
 .wt .wt-map-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--background-modifier-border); margin-right: 6px; vertical-align: middle; }
 .wt .wt-map-leg .wt-map-dot { margin-right: 0; }
+/* role dots: the classes use the stored (Korean) role keys */
 .wt .wt-map-dot.is-문제, .wt .wt-map-dot.is-배경 { background: var(--color-orange); }
 .wt .wt-map-dot.is-주장 { background: var(--text-normal); }
 .wt .wt-map-dot.is-근거, .wt .wt-map-dot.is-정의 { background: var(--color-blue); }
@@ -401,7 +402,7 @@
 .wt .wt-pin-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wt-ink); }
 .wt .wt-pin .wt-ok { flex: none; }
 
-/* 기록 끊김 strip (2026-12-01) */
+/* Broken-record strip (2026-12-01) */
 .wt .wt-broken { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; padding: 4px 8px; border-left: 3px solid var(--wt-accent); background: var(--background-primary); font-size: 0.86em; }
 .wt .wt-broken-k { flex: none; color: var(--wt-accent); font-weight: 700; }
 .wt .wt-broken-v { flex: 1; min-width: 0; color: var(--text-muted); }
@@ -420,7 +421,7 @@
 .wt .wt-intent { flex-direction: column; align-items: stretch; gap: 2px; }
 .wt .wt-cite { flex-direction: column; align-items: stretch; gap: 1px; }
 
-/* PDF 내보내기 전 점검 */
+/* Check before PDF export */
 .wt-export { font-size: var(--font-ui-small); }
 .wt-export-sum { margin-bottom: 10px; color: var(--text-muted); }
 .wt-export-group { margin-bottom: 12px; }
@@ -440,7 +441,7 @@
 
 .wt-review.is-fixed .wt-export-kind { color: var(--text-success, var(--color-green)); }
 
-/* Review copy (검토본): margin notes beside the claims. The text column gives up the right fifth of the page, and each
+/* Review copy: margin notes beside the claims. The text column gives up the right fifth of the page, and each
    note floats into it at the height of its sentence (Tufte-style sidenotes). Inside boxes, tables and lists that would
    clip it, the note stays in the text as a small line. */
 /* fixed widths (rem), so a note is as wide inside a list as outside it, and the column is no wider than the notes */

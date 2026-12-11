@@ -6,26 +6,26 @@
 //   node wt.js impact  <note.md> [--since REF] lines changed since a git ref (default HEAD) and what depends on them
 //   node wt.js check   <note.md>              coverage status, checks, and intent-record status
 //   node wt.js paras   <note.md>              paragraphs (P numbers) with their intent records
-//   node wt.js intent  <note.md> --set f.json write intent records (see README "의도 기록")
+//   node wt.js intent  <note.md> --set f.json write intent records (see README "Paragraphs and intent records")
 //   node wt.js sents   <note.md>              sentences (S numbers) with their recorded links
-//   node wt.js links   <note.md> [--set f.json [--replace]]  show or write sentence links (see README "문장 연결 기록")
-//   node wt.js kind    <note.md>              what to record for this note (문장 / 문단 / 출처 / 없음)
+//   node wt.js links   <note.md> [--set f.json [--replace]]  show or write sentence links (see README "Recorded sentence links")
+//   node wt.js kind    <note.md>              what to record for this note (sentences / paragraphs / sources / nothing)
 //   node wt.js proof   <note.md> --s S | --line N  what supports a sentence, followed to the end (across a paper's files)
-//   node wt.js slot    <file> [--set f.json]   빈칸: planned sentences/results ([{id, desc, state, source, line}]); link to { slot } / { file, slot }
+//   node wt.js slot    <file> [--set f.json]   slots: planned sentences/results ([{id, desc, state, source, line}]); link to { slot } / { file, slot }
 //   node wt.js fill    <file> --slot ID --s S   the written sentence S fills slot ID
-//   node wt.js holes   <file | main.tex>        빈칸 지도: open slots and who waits for them, problems not answered, \\todo places
-//   node wt.js claims  <note.md | main.tex>  주장 점검표: each claim, proven / spelled out only / unsupported, and its evidence
+//   node wt.js holes   <file | main.tex>        slot map: open slots and who waits for them, problems not answered, \\todo places
+//   node wt.js claims  <note.md | main.tex>  claim table: each claim, proven / spelled out only / unsupported, and its evidence
 //   node wt.js brief   <note.md> [--line N]   before writing: promises to pay off, definitions, paragraphs around N, what leans on it
 //   node wt.js gaps    <note.md> [--since REF | --since rec | --all]  after writing: what the records leave open (report only);
 //                                             --since rec: only lines changed since the record was last written
-//   node wt.js lint    <note.md | folder>    기록 점검: loops, reversed answers, duplicate links, links without a reason,
-//                                             근거 links whose sentence has no source (report only); a folder: every record under it;
-//                                             --rule 순환,방향 to show only some rules
-//   node wt.js cover   <note.md | main.tex>  주장 커버리지: claims per section by state, how many reach evidence, the opening claims
-//   node wt.js argdiff <note.md> [--since REF]  논증 diff: claims and links added, removed or changed since REF (default HEAD)
+//   node wt.js lint    <note.md | folder>    record check: loops, reversed answers, duplicate links, links without a reason,
+//                                             evidence links whose sentence has no source (report only); a folder: every record under it;
+//                                             --rule loop,direction to show only some rules (rule keys or names)
+//   node wt.js cover   <note.md | main.tex>  claim coverage: claims per section by state, how many reach evidence, the opening claims
+//   node wt.js argdiff <note.md> [--since REF]  argument diff: claims and links added, removed or changed since REF (default HEAD)
 //   node wt.js export  <note.md>              before PDF export: what breaks in the PDF (refs, citations, captions), what is unfinished
 //                                             (figure placeholders, TODO, open slots), and what to check (wiki links, bare URLs, claims without support)
-//   node wt.js reviews <note.md>              PDF review comments imported in Obsidian: each with its sentence, 그대로 / 고침 (rewritten since)
+//   node wt.js reviews <note.md>              PDF review comments imported in Obsidian: each with its sentence, unchanged / revised (rewritten since)
 //   add --json for machine output
 //
 // Intent records live outside the note, in <vault>/.wt/<note path>.json, anchored by paragraph text.
@@ -33,11 +33,13 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const yaml = require('js-yaml');
-const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage, exportCheck, EXPORT_GROUPS, reviewsFor } = require('./obsidian-plugin/core.js');
+const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage, exportCheck, EXPORT_GROUPS, reviewsFor, enLabel, fromLabel, CLAIM_KINDS, SLOT_STATES } = require('./obsidian-plugin/core.js');
 // LaTeX papers are read where they are; their records live in the paper repo's .wt/ (set in main)
 let TEX = false;
 const VAULT_DEFAULT = path.join(require('os').homedir(), 'Workspace', 'Obsidian');
-const relName = (t) => (TEX ? REL_EN[t] || t : REL_KO[t] || t);
+const relName = (t) => REL_EN[t] || t;
+// lint rule names written before 2026-12-11 (Korean), still accepted by --rule
+const LINT_KO = { 순환: 'cycle', 방향: 'order', 중복: 'dup', '이유 없음': 'nowhy', '근거 의심': 'weakev' };
 
 function frontmatter(text) {
   const m = /^---\n([\s\S]*?)\n---/.exec(text);
@@ -134,7 +136,7 @@ function incoming(file, paras) {
   return out;
 }
 const noteName = (n) => n.split('/').pop().replace(/\.md$/, '');
-const KIND_WHAT = { sent: '문장 연결(wt.js sents → links --set) + 문단 의도(wt.js paras → intent --set)', para: '문단마다 의도 한 줄과 바탕이 된 다른 노트(wt.js paras → intent --set); 문장 연결은 논증이 있는 곳만', source: '줄·행마다 어느 노트에서 왔고 어디에 반영했는지(wt.js sents → links --set, 다른 노트는 {"note", "line"})', raw: '없음(이 노트가 원자료임)', none: '없음' };
+const KIND_WHAT = { sent: 'sentence links (wt.js sents → links --set) + paragraph intents (wt.js paras → intent --set)', para: 'one intent line per paragraph and the other notes it is based on (wt.js paras → intent --set); sentence links only where there is an argument', source: 'for each line or row, which note it came from and where it was used (wt.js sents → links --set; another note is {"note", "line"})', raw: 'nothing (this note is raw material)', none: 'nothing' };
 const sLabel = (q) => `S${q.i} L${q.line + 1}`;
 // each line names what the other sentence is to sentence i (as the panel does); outOnly: links written from i
 function describeSentLinks(S, i, outOnly) {
@@ -143,13 +145,13 @@ function describeSentLinks(S, i, outOnly) {
     if (e.a !== i && (outOnly || e.b !== i)) continue;
     const j = e.a === i ? e.b : e.a, name = relName(e.a === i ? REL_BACK[e.type] : e.type);
     const q = S.sents[j];
-    out.push(`  ${name}: ${sLabel(q)} ${short(q.text, 60)}${e.why ? ' — ' + e.why : ''}${e.changed ? ' (쓴 뒤 문장이 바뀜)' : ''}`);
+    out.push(`  ${name}: ${sLabel(q)} ${short(q.text, 60)}${e.why ? ' — ' + e.why : ''}${e.changed ? ' (sentence changed since recorded)' : ''}`);
   }
-  for (const x of S.R.xf) if (x.s === i) out.push(`  ${relName(x.out ? REL_BACK[x.type] : x.type)}: [${path.basename(x.file)}] ${x.q ? 'S' + x.j + ' ' + short(x.q.text, 50) : '(찾지 못함: ' + short(x.at && x.at.text, 40) + ')'}${x.why ? ' — ' + x.why : ''}`);
-  for (const x of S.inc) if (x.s === i) out.push(`  ${relName(x.thereIsA ? x.type : REL_BACK[x.type])}: [${path.basename(x.file)}] ${x.q ? 'S' + x.j + ' ' + short(x.q.text, 50) : '(찾지 못함)'}${x.why ? ' — ' + x.why : ''}`);
+  for (const x of S.R.xf) if (x.s === i) out.push(`  ${relName(x.out ? REL_BACK[x.type] : x.type)}: [${path.basename(x.file)}] ${x.q ? 'S' + x.j + ' ' + short(x.q.text, 50) : '(not found: ' + short(x.at && x.at.text, 40) + ')'}${x.why ? ' — ' + x.why : ''}`);
+  for (const x of S.inc) if (x.s === i) out.push(`  ${relName(x.thereIsA ? x.type : REL_BACK[x.type])}: [${path.basename(x.file)}] ${x.q ? 'S' + x.j + ' ' + short(x.q.text, 50) : '(not found)'}${x.why ? ' — ' + x.why : ''}`);
   for (const x of S.R.ext) {
     if (x.s !== i) continue;
-    out.push(`  ${relName(x.out ? REL_BACK[x.type] : x.type)}: [${noteName(x.note)}] ${x.p ? 'L' + (x.p.start + 1) + ' ' + short(x.p.show, 50) : '(문단을 찾지 못함: ' + short(x.at && x.at.text, 40) + ')'}${x.why ? ' — ' + x.why : ''}`);
+    out.push(`  ${relName(x.out ? REL_BACK[x.type] : x.type)}: [${noteName(x.note)}] ${x.p ? 'L' + (x.p.start + 1) + ' ' + short(x.p.show, 50) : '(paragraph not found: ' + short(x.at && x.at.text, 40) + ')'}${x.why ? ' — ' + x.why : ''}`);
   }
   return out;
 }
@@ -183,7 +185,7 @@ function writeLinks(file, text, list, replace) {
   };
   const fresh = list.map((l) => {
     l.type = REL_FROM_EN[l.type] || l.type;
-    if (!REL.includes(l.type)) throw new Error(`type must be one of ${REL.map((k) => (TEX ? REL_EN[k] : REL_KO[k])).join(', ')}: ${l.type}`);
+    if (!REL.includes(l.type)) throw new Error(`type must be one of ${REL.map((k) => REL_EN[k]).join(', ')}: ${l.type}`);
     const a = side(l.from), b = side(l.to);
     const away = (z) => !!(z.note || z.file || z.slot != null);
     if (away(a) && away(b)) throw new Error('one side must be a sentence of this note');
@@ -200,18 +202,18 @@ function writeLinks(file, text, list, replace) {
   return { n: fresh.length, kept: kept.length, file: writeRec(file, rec) };
 }
 const fnvOf = (q) => sAnchorOf(q).h;
-const pLabel = (p) => p ? `P${p.idx} L${p.start + 1}` : '(문단 없음)';
+const pLabel = (p) => p ? `P${p.idx} L${p.start + 1}` : '(no paragraph)';
 function describeIntent(I, p) {
   const out = [], x = I.L.byPara.get(p.idx);
   out.push(`${pLabel(p)} [${p.kind}] ${p.head}`);
-  if (!x) out.push('  의도 기록 없음');
+  if (!x) out.push('  no intent record');
   else {
-    out.push(`  의도${x.changed ? '(문단이 바뀜: 다시 확인)' : ''}: [${x.role || '-'}] ${x.intent}`);
-    for (const b of x.basis) out.push(`  바탕: ${b.note ? b.note.split('/').pop() + ' ' : ''}${b.p ? pLabel(b.p) + ' ' + short(b.p.show, 70) : '(찾지 못함: ' + short(b.at && b.at.text, 50) + ')'}${b.why ? ' — ' + b.why : ''}`);
-    for (const q of x.promises) out.push(`  예고: ${q.what} → ${q.payoff && q.payoff.p ? (q.payoff.note ? q.payoff.note.split('/').pop() + ' ' : '') + pLabel(q.payoff.p) : '회수 안 됨'}`);
+    out.push(`  intent${x.changed ? ' (paragraph changed: check again)' : ''}: [${enLabel(x.role) || '-'}] ${x.intent}`);
+    for (const b of x.basis) out.push(`  basis: ${b.note ? b.note.split('/').pop() + ' ' : ''}${b.p ? pLabel(b.p) + ' ' + short(b.p.show, 70) : '(not found: ' + short(b.at && b.at.text, 50) + ')'}${b.why ? ' — ' + b.why : ''}`);
+    for (const q of x.promises) out.push(`  raises: ${q.what} → ${q.payoff && q.payoff.p ? (q.payoff.note ? q.payoff.note.split('/').pop() + ' ' : '') + pLabel(q.payoff.p) : 'not answered'}`);
   }
-  for (const r of I.L.payoffs.get(p.idx) || []) out.push(`  회수함: ${pLabel(r.from)}의 예고 "${r.what}"`);
-  for (const r of I.L.usedBy.get(p.idx) || []) out.push(`  이 문단을 바탕으로 함: ${pLabel(r.from)} ${short(r.from.show, 60)}${r.why ? ' — ' + r.why : ''}`);
+  for (const r of I.L.payoffs.get(p.idx) || []) out.push(`  answers: what ${pLabel(r.from)} raises, "${r.what}"`);
+  for (const r of I.L.usedBy.get(p.idx) || []) out.push(`  based on this paragraph: ${pLabel(r.from)} ${short(r.from.show, 60)}${r.why ? ' — ' + r.why : ''}`);
   return out.join('\n');
 }
 // proposals: [{ para: N | line: L, role, intent, basis: [{ para | note+line, why }], promises: [{ what, payoff: { para | note+line } }] }]
@@ -227,8 +229,11 @@ function mergeProposals(file, text, props) {
   let n = 0;
   for (const pr of props) {
     const p = pick(paras, pr); if (!p) throw new Error(`no paragraph ${JSON.stringify(pr)}`);
-    if (pr.role && !ROLES.includes(pr.role)) throw new Error(`role must be one of ${ROLES.join(' ')}: ${pr.role}`);
-    if (pr.claim && !['사실', '판단', '가설', '질문', '목표', '전제', '정의'].includes(pr.claim)) throw new Error(`claim must be one of 사실 판단 가설 질문 목표 전제: ${pr.claim}`);
+    // roles and claim kinds are stored in Korean; the English names are accepted too
+    if (pr.role) pr.role = fromLabel(pr.role, ROLES);
+    if (pr.claim) pr.claim = fromLabel(pr.claim, CLAIM_KINDS.concat(['정의']));
+    if (pr.role && !ROLES.includes(pr.role)) throw new Error(`role must be one of ${ROLES.map(enLabel).join(' ')}: ${pr.role}`);
+    if (pr.claim && !CLAIM_KINDS.concat(['정의']).includes(pr.claim)) throw new Error(`claim must be one of ${CLAIM_KINDS.map(enLabel).join(' ')}: ${pr.claim}`);
     const old = L.byPara.get(p.idx);
     const e = old ? old.entry : { basis: [], promises: [] };
     if (!old) rec.paras.push(e);
@@ -248,12 +253,12 @@ const short = (t, n = 110) => (t || '').replace(/%%[^%]*%%/g, '').replace(/\s+/g
 function describe(a, c, lines) {
   const out = [];
   out.push(`L${c.line + 1} [${ROLE_NAME[c.role] || c.role || '-'}] ${short(c.text, 160)}`);
-  if (c.defines.length) out.push(`  정의함: ${c.defines.join(', ')}`);
-  out.push(`  기대는 것 ${c.dependsOn.length}`);
-  for (const e of c.dependsOn) out.push(`    ${EDGE_NAME[e.type] || e.type} ${e.item || ''} → ${e.to != null ? 'L' + (e.to + 1) + ' ' + short(lines[e.to], 70) : '(정의 줄 없음)'}`);
-  out.push(`  이 줄에 기대는 것 ${c.dependents.length}`);
+  if (c.defines.length) out.push(`  defines: ${c.defines.join(', ')}`);
+  out.push(`  leans on ${c.dependsOn.length}`);
+  for (const e of c.dependsOn) out.push(`    ${EDGE_NAME[e.type] || e.type} ${e.item || ''} → ${e.to != null ? 'L' + (e.to + 1) + ' ' + short(lines[e.to], 70) : '(no definition line)'}`);
+  out.push(`  leaning on this line ${c.dependents.length}`);
   for (const e of c.dependents.slice(0, 40)) out.push(`    L${e.from + 1} ${EDGE_NAME[e.type] || e.type}${e.item ? ' ' + e.item : ''}: ${short(lines[e.from], 80)}`);
-  if (c.dependents.length > 40) out.push(`    … 외 ${c.dependents.length - 40}`);
+  if (c.dependents.length > 40) out.push(`    … ${c.dependents.length - 40} more`);
   return out.join('\n');
 }
 
@@ -312,12 +317,12 @@ function supportGraph() {
   };
   return { next, load };
 }
-const slotText = (key, tree) => { const n = tree.find((z) => z.key === key), info = n && n.info; return `[빈칸 ${info ? info.state || '미착수' : '?'}] ${info ? info.desc : key.slice(5)}${info && info.source ? ' (' + info.source + ')' : ''}`; };
+const slotText = (key, tree) => { const n = tree.find((z) => z.key === key), info = n && n.info; return `[slot ${info ? enLabel(info.state || '미착수') : '?'}] ${info ? info.desc : key.slice(5)}${info && info.source ? ' (' + info.source + ')' : ''}`; };
 function describeProof(file, i) {
   const G = supportGraph(), root = path.resolve(file) + '#' + i, tree = proofTree(root, G.next), out = [];
   const textOf = (key) => { if (key.startsWith('slot:')) return slotText(key, tree); const k = key.lastIndexOf('#'), S = G.load(key.slice(0, k)), q = S && S.sents[Number(key.slice(k + 1))]; return q ? `${path.basename(key.slice(0, k))} S${q.i} L${q.line + 1} ${short(q.text, 80)}` : key; };
-  out.push('증명 사슬: ' + textOf(root));
-  if (!tree.length) out.push('  근거 없음');
+  out.push('proof chain: ' + textOf(root));
+  if (!tree.length) out.push('  no evidence');
   const kids = (k) => tree.filter((n) => n.parent === k);
   const walk = (k, d) => { for (const n of kids(k)) { out.push(`${'  '.repeat(d)}↳ ${relName(n.type)}: ${textOf(n.key)}${n.why ? ' — ' + n.why : ''}`); walk(n.key, d + 1); } };
   walk(root, 1);
@@ -329,42 +334,42 @@ function describeProof(file, i) {
 function brief(file, text, a, line) {
   const out = [], kind = kindOf(file, text);
   const I = intents(file, text), S = sentLinks(file, text);
-  out.push(`${KIND_NAME[kind]} 노트 · 쓴 뒤 남길 기록: ${KIND_WHAT[kind]}`);
+  out.push(`${KIND_NAME[kind]} note · record after writing: ${KIND_WHAT[kind]}`);
   const p = line != null ? paraAt(I.paras, line) : null;
   const head = p ? p.head : (line != null ? (S.sents.find((q) => q.line >= line) || {}).head : null);
-  if (line != null) out.push(`\n쓰는 자리: L${line + 1}${head ? ' · ' + head : ''}`);
+  if (line != null) out.push(`\nwriting at: L${line + 1}${head ? ' · ' + head : ''}`);
   // around the place: the intents of the paragraphs before and after, in the same section
   if (line != null) {
     const near = I.paras.filter((q) => q.head === head);
     const before = near.filter((q) => q.end < line).slice(-2), after = near.filter((q) => q.start > line).slice(0, 2);
-    const say = (q) => { const x = I.L.byPara.get(q.idx); return `  ${pLabel(q)} ${x && x.intent ? '[' + (x.role || '-') + '] ' + x.intent : short(q.show, 90)}`; };
-    if (before.length) out.push('앞 문단', ...before.map(say));
-    if (p) out.push('이 문단', say(p));
-    if (after.length) out.push('뒤 문단', ...after.map(say));
+    const say = (q) => { const x = I.L.byPara.get(q.idx); return `  ${pLabel(q)} ${x && x.intent ? '[' + (enLabel(x.role) || '-') + '] ' + x.intent : short(q.show, 90)}`; };
+    if (before.length) out.push('paragraphs before', ...before.map(say));
+    if (p) out.push('this paragraph', say(p));
+    if (after.length) out.push('paragraphs after', ...after.map(say));
   }
-  // 빈칸 to be written here: open slots placed near this line, with the claims waiting for them
+  // slots to be written here: open slots placed near this line, with the claims waiting for them
   if (line != null) {
     const near = (S.rec.slots || []).filter((z) => !z.fill && z.line && Math.abs(z.line - (line + 1)) <= 5);
-    if (near.length) { out.push(`\n이 자리에 쓸 빈칸 ${near.length}`); for (const z of near) { out.push(`  ${z.id} [${z.state || '미착수'}] ${z.desc}${z.source ? ' (' + z.source + ')' : ''}`); } }
+    if (near.length) { out.push(`\nslots to write here ${near.length}`); for (const z of near) { out.push(`  ${z.id} [${enLabel(z.state || '미착수')}] ${z.desc}${z.source ? ' (' + z.source + ')' : ''}`); } }
   }
   // promises not paid off yet (paragraph records) and tracked items not picked up again
-  if (I.L.unpaid.length) out.push(`\n갚지 않은 예고 ${I.L.unpaid.length}`, ...I.L.unpaid.map((u) => `  ${pLabel(u.from)} "${u.what}"`));
-  const open = (a.rows || []).filter((r) => r.status && r.status !== '회수');
-  if (open.length) out.push(`\n추적 항목 중 회수 안 된 것 ${open.length}`, ...open.map((r) => `  ${r.id}: ${r.status}`));
+  if (I.L.unpaid.length) out.push(`\nunanswered promises ${I.L.unpaid.length}`, ...I.L.unpaid.map((u) => `  ${pLabel(u.from)} "${u.what}"`));
+  const open = (a.rows || []).filter((r) => r.status);
+  if (open.length) out.push(`\ntracked items not paid off ${open.length}`, ...open.map((r) => `  ${r.id}: ${r.status}`));
   // what is already defined: definition paragraphs and tracked definition lines
   const defs = [...I.L.byPara].filter(([, x]) => x.role === '정의').map(([idx, x]) => `  ${pLabel(I.paras[idx])} ${x.intent}`);
   for (const [id, dl] of a.defs || []) defs.push(`  ${id}: L${dl + 1} ${short(text.split('\n')[dl], 70)}`);
-  if (defs.length) out.push(`\n이미 정의한 것 ${defs.length} (다시 정의하지 말고 같은 말로 씀)`, ...defs);
+  if (defs.length) out.push(`\nalready defined ${defs.length} (do not define again; use the same words)`, ...defs);
   // what leans on this place: sentence links into it and links from other notes
   if (p) {
     const mine = new Set(S.sents.filter((q) => q.para === p.idx).map((q) => q.i)), lean = [];
     for (const e of S.R.edges) if (mine.has(e.b) && !mine.has(e.a)) lean.push(`  ${sLabel(S.sents[e.a])} ${relName(e.type)}: ${short(S.sents[e.a].text, 60)}`);
     for (const x of S.inc) if (mine.has(x.s)) lean.push(`  [${path.basename(x.file)}] S${x.j} ${relName(x.thereIsA ? x.type : REL_BACK[x.type])}: ${short(x.q && x.q.text, 60)}`);
     for (const x of incoming(file, I.paras)) if (x.p && x.p.idx === p.idx) lean.push(`  [${noteName(x.from)}] ${x.fromIsA ? x.type : REL_BACK[x.type]}: ${short(x.text, 60)}`);
-    if (lean.length) out.push(`\n이 문단에 기대는 것 ${lean.length} (바꾸면 함께 맞춤)`, ...lean);
+    if (lean.length) out.push(`\nleaning on this paragraph ${lean.length} (adjust them with any change)`, ...lean);
   } else {
     const inc = incoming(file, I.paras);
-    if (inc.length) out.push(`\n다른 노트가 이 노트를 쓰는 곳 ${inc.length}`, ...[...new Set(inc.map((x) => noteName(x.from)))].map((n) => '  ' + n));
+    if (inc.length) out.push(`\nother notes using this note ${inc.length}`, ...[...new Set(inc.map((x) => noteName(x.from)))].map((n) => '  ' + n));
   }
   return out.join('\n');
 }
@@ -376,43 +381,43 @@ function gaps(file, text, a, ref, all) {
   const ch = all ? null : changedSince(file, text, ref);
   const inScope = (ln) => !ch || ch.has(ln);
   const out = [], sum = [];
-  if (kind === 'none' || kind === 'raw') return { kind, missing: 0, stale: 0, text: `${KIND_NAME[kind]} 노트`, sum: [] };
+  if (kind === 'none' || kind === 'raw') return { kind, missing: 0, stale: 0, text: `${KIND_NAME[kind]} note`, sum: [] };
   const deg = new Map(); for (const e of S.R.edges) { deg.set(e.a, (deg.get(e.a) || 0) + 1); deg.set(e.b, (deg.get(e.b) || 0) + 1); }
   for (const x of S.R.ext.concat(S.R.xf, S.inc)) deg.set(x.s, (deg.get(x.s) || 0) + 1);
   const body = S.sents.filter((q) => inScope(q.line) && !isRefEntry(q) && !(q.kind === 'row' && /^\|?\s*\**[^|]*\**\s*\|/.test(q.text) && S.sents[q.i - 1] && S.sents[q.i - 1].kind === 'caption'));
   const bare = body.filter((q) => !deg.get(q.i));
   // in a log or wiki page a line that links a note ([[…]]) already names its source
   const lines = text.split('\n'), linked = (q) => /\[\[/.test(lines[q.line].slice(q.from, q.to));
-  if (kind === 'source') { const nb = bare.filter((q) => !linked(q)); bare.length = 0; bare.push(...nb); if (bare.length) { out.push(`온 곳·반영한 곳이 없는 줄 ${bare.length}`, ...bare.map((q) => `  ${sLabel(q)} ${short(q.text, 70)}`)); sum.push(`출처 없는 줄 ${bare.length}`); } }
-  else if (kind === 'sent' || S.R.any) { const t = bare.filter((q) => q.kind === 'text'); if (t.length) { out.push(`연결이 없는 문장 ${t.length} (필요 없는 문장이거나 기록이 빠짐)`, ...t.map((q) => `  ${sLabel(q)} ${short(q.text, 70)}`)); sum.push(`연결 없는 문장 ${t.length}`); } }
+  if (kind === 'source') { const nb = bare.filter((q) => !linked(q)); bare.length = 0; bare.push(...nb); if (bare.length) { out.push(`lines without a source or destination ${bare.length}`, ...bare.map((q) => `  ${sLabel(q)} ${short(q.text, 70)}`)); sum.push(`lines without a source ${bare.length}`); } }
+  else if (kind === 'sent' || S.R.any) { const t = bare.filter((q) => q.kind === 'text'); if (t.length) { out.push(`sentences without links ${t.length} (not needed, or the record is missing)`, ...t.map((q) => `  ${sLabel(q)} ${short(q.text, 70)}`)); sum.push(`sentences without links ${t.length}`); } }
   if (kind === 'sent' || kind === 'para') {
     const noIntent = I.paras.filter((p) => p.kind !== 'figure' && !isRefEntry({ text: p.show, head: p.head }) && !I.L.byPara.has(p.idx) && (!ch || [...Array(p.end - p.start + 1).keys()].some((k) => ch.has(p.start + k))));
-    if (noIntent.length) { out.push(`의도 기록이 없는 문단 ${noIntent.length}`, ...noIntent.map((p) => `  ${pLabel(p)} ${short(p.show, 70)}`)); sum.push(`의도 없는 문단 ${noIntent.length}`); }
+    if (noIntent.length) { out.push(`paragraphs without an intent record ${noIntent.length}`, ...noIntent.map((p) => `  ${pLabel(p)} ${short(p.show, 70)}`)); sum.push(`paragraphs without intent ${noIntent.length}`); }
   }
-  if (I.L.unpaid.length) { out.push(`갚지 않은 예고 ${I.L.unpaid.length}`, ...I.L.unpaid.map((u) => `  ${pLabel(u.from)} "${u.what}"`)); sum.push(`갚지 않은 예고 ${I.L.unpaid.length}`); }
+  if (I.L.unpaid.length) { out.push(`unanswered promises ${I.L.unpaid.length}`, ...I.L.unpaid.map((u) => `  ${pLabel(u.from)} "${u.what}"`)); sum.push(`unanswered promises ${I.L.unpaid.length}`); }
   // lines whose source paragraph in another note changed (or is gone) since they were written: re-read the source
   const stale = S.R.ext.filter((x) => x.srcChanged || !x.p);
-  if (stale.length) { out.push(`원천 문단이 바뀐 줄 ${stale.length} (원천을 다시 읽고 맞는지 확인)`, ...stale.map((x) => `  ${sLabel(S.sents[x.s])} ← [${noteName(x.note)}] ${x.p ? 'L' + (x.p.start + 1) + ' 바뀜' : '문단이 사라짐'}: ${short(S.sents[x.s].text, 50)}`)); sum.push(`원천이 바뀐 줄 ${stale.length}`); }
-  // claims (paragraph role 주장/정리) that nothing in the document supports
+  if (stale.length) { out.push(`lines whose source paragraph changed ${stale.length} (read the source again and check)`, ...stale.map((x) => `  ${sLabel(S.sents[x.s])} ← [${noteName(x.note)}] ${x.p ? 'L' + (x.p.start + 1) + ' changed' : 'paragraph gone'}: ${short(S.sents[x.s].text, 50)}`)); sum.push(`lines whose source changed ${stale.length}`); }
+  // claims (paragraph role claim or summary) that nothing in the document supports
   const G = supportGraph(), me = path.resolve(file);
-  // by kind (2026-12-01): 사실 needs 근거·인용, 판단 a reason or what it sums up, 가설 its rejection condition, 질문 an answer, 목표 the problem it answers
+  // by kind (2026-12-01): a fact needs evidence or a citation, a judgment a reason or what it sums up, a hypothesis its rejection condition, a question an answer, a goal the problem it answers
   const bare2 = claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(me + '#' + i, G.next), S.R.ext).filter((r) => r.st.state === '부족' && r.ids.some((i) => inScope(S.sents[i].line)));
-  if (bare2.length) { out.push(`받침 부족한 주장 ${bare2.length} (종류마다 갖출 것: 사실 근거·인용, 판단 이유·묶은 바탕, 가설 반증 조건, 질문 답, 목표 답하는 문제)`, ...bare2.map((r) => `  ${sLabel(r.q)} [${r.kind}] ${short(r.q.text, 60)} — ${r.st.note}`)); sum.push(`받침 부족한 주장 ${bare2.length}`); }
+  if (bare2.length) { out.push(`unsupported claims ${bare2.length} (each kind needs: fact evidence or citation, judgment a reason or what it sums up, hypothesis a rejection condition, question an answer, goal the problem it answers)`, ...bare2.map((r) => `  ${sLabel(r.q)} [${enLabel(r.kind)}] ${short(r.q.text, 60)} — ${r.st.note}`)); sum.push(`unsupported claims ${bare2.length}`); }
   const cw = citeChecks(S.sents, S.rec).filter((c) => citeState(c) && inScope(S.sents[c.s].line));
-  if (cw.length) { out.push(`다시 볼 인용 ${cw.length} (부분·미확인·안 받쳐짐, 또는 확인 뒤 문장이 바뀜)`, ...cw.map((c) => `  ${sLabel(S.sents[c.s])} [${c.n}] ${citeState(c)}: ${short(c.note, 60)}`)); sum.push(`다시 볼 인용 ${cw.length}`); }
-  // 기록 점검 (2026-12-03): records touching the lines in scope that cannot be right as written (wt.js lint)
+  if (cw.length) { out.push(`citations to recheck ${cw.length} (partial, unverified, not supported, or the sentence changed since the check)`, ...cw.map((c) => `  ${sLabel(S.sents[c.s])} [${c.n}] ${citeState(c)}: ${short(c.note, 60)}`)); sum.push(`citations to recheck ${cw.length}`); }
+  // record check (2026-12-03): records touching the lines in scope that cannot be right as written (wt.js lint)
   const lint = lintRecord(S.sents, S.R, S.rec).filter((it) => it.s.some((i) => inScope(S.sents[i].line)));
-  if (lint.length) { out.push(`기록 점검 ${lint.length} (wt.js lint로 자세히)`, ...lint.slice(0, 20).map((it) => `  [${LINT_NAME[it.rule]}] ${it.s.map((i) => sLabel(S.sents[i])).join(' · ')}: ${it.msg}`)); sum.push(`기록 점검 ${lint.length}`); }
+  if (lint.length) { out.push(`record check ${lint.length} (details: wt.js lint)`, ...lint.slice(0, 20).map((it) => `  [${LINT_NAME[it.rule]}] ${it.s.map((i) => sLabel(S.sents[i])).join(' · ')}: ${it.msg}`)); sum.push(`record check ${lint.length}`); }
   const changed = S.R.edges.filter((e) => e.changed).length + S.R.ext.filter((x) => x.changed && !x.srcChanged).length;
-  if (changed) { out.push(`쓴 뒤 문장이 바뀐 연결 ${changed} (관계가 그대로 맞는지)`); sum.push(`바뀐 문장의 연결 ${changed}`); }
-  if (S.R.lost.length) { out.push(`문장이 사라진 연결 ${S.R.lost.length}`); sum.push(`사라진 연결 ${S.R.lost.length}`); }
-  const scope = all ? '노트 전체' : ch ? `${ref} 이후 바뀐 줄 ${ch.size}` : '새 노트 전체';
+  if (changed) { out.push(`links on sentences changed since recorded ${changed} (does the relation still hold?)`); sum.push(`links on changed sentences ${changed}`); }
+  if (S.R.lost.length) { out.push(`links whose sentence is gone ${S.R.lost.length}`); sum.push(`lost links ${S.R.lost.length}`); }
+  const scope = all ? 'whole note' : ch ? `lines changed since ${ref}: ${ch.size}` : 'whole new note';
   // what the writing agent can still record (the session hook asks only for these)
-  const missing = (kind === 'source' ? bare.length : 0) + (kind !== 'source' && (kind === 'sent' || S.R.any) ? bare.filter((q) => q.kind === 'text').length : 0) + (out.find((l) => l.startsWith('의도 기록이 없는 문단')) ? Number(/\d+/.exec(out.find((l) => l.startsWith('의도 기록이 없는 문단')))[0]) : 0);
-  return { kind, missing, stale: stale.length, text: `${KIND_NAME[kind]} 노트 · 범위: ${scope}\n` + (out.length ? out.join('\n') : '빠진 것 없음'), sum };
+  const missing = (kind === 'source' ? bare.length : 0) + (kind !== 'source' && (kind === 'sent' || S.R.any) ? bare.filter((q) => q.kind === 'text').length : 0) + (out.find((l) => l.startsWith('paragraphs without an intent record')) ? Number(/\d+/.exec(out.find((l) => l.startsWith('paragraphs without an intent record')))[0]) : 0);
+  return { kind, missing, stale: stale.length, text: `${KIND_NAME[kind]} note · scope: ${scope}\n` + (out.length ? out.join('\n') : 'nothing missing'), sum };
 }
 
-// 기록 점검 (2026-12-03): what in a file's record cannot be right as written (core.js lintRecord)
+// record check (2026-12-03): what in a file's record cannot be right as written (core.js lintRecord)
 function lintFile(f) {
   const S = sentLinks(f, fs.readFileSync(f, 'utf8'));
   return { S, items: lintRecord(S.sents, S.R, S.rec) };
@@ -437,22 +442,22 @@ function lintMain(target, json, rules) {
   const count = {}; for (const x of all) for (const it of x.items) count[it.rule] = (count[it.rule] || 0) + 1;
   const edges = all.reduce((n, x) => n + x.S.R.edges.length, 0);
   if (files.length > 1) {
-    console.log(`기록 ${all.length}개 · 문서 안 연결 ${edges} · ` + Object.keys(LINT_NAME).map((k) => `${LINT_NAME[k]} ${count[k] || 0}`).join(', ') + '\n');
-    console.log('| 노트 | 연결 | ' + Object.values(LINT_NAME).join(' | ') + ' |\n| --- | --- |' + ' --- |'.repeat(5));
+    console.log(`records ${all.length} · links inside documents ${edges} · ` + Object.keys(LINT_NAME).map((k) => `${LINT_NAME[k]} ${count[k] || 0}`).join(', ') + '\n');
+    console.log('| note | links | ' + Object.values(LINT_NAME).join(' | ') + ' |\n| --- | --- |' + ' --- |'.repeat(5));
     for (const x of all.filter((y) => y.items.length).sort((a, b) => b.items.length - a.items.length)) {
       const c = {}; for (const it of x.items) c[it.rule] = (c[it.rule] || 0) + 1;
       console.log(`| ${path.basename(x.file).replace(/\.(md|tex)$/, '')} | ${x.S.R.edges.length} | ` + Object.keys(LINT_NAME).map((k) => c[k] || '').join(' | ') + ' |');
     }
     return;
   }
-  const x = all[0]; if (!x) return console.log('기록 없음');
+  const x = all[0]; if (!x) return console.log('no record');
   const L = (i) => { const q = x.S.sents[i]; return `S${q.i} L${q.line + 1} ${short(q.text, 50)}`; };
-  console.log(`연결 ${x.S.R.edges.length} · ` + Object.keys(LINT_NAME).map((k) => `${LINT_NAME[k]} ${count[k] || 0}`).join(', '));
+  console.log(`links ${x.S.R.edges.length} · ` + Object.keys(LINT_NAME).map((k) => `${LINT_NAME[k]} ${count[k] || 0}`).join(', '));
   for (const k of Object.keys(LINT_NAME)) {
     const list = x.items.filter((it) => it.rule === k); if (!list.length) continue;
     console.log(`\n${LINT_NAME[k]} ${list.length}`);
     for (const it of list.slice(0, 40)) console.log(`  ${it.msg}\n` + it.s.map((i) => `    ${L(i)}`).join('\n'));
-    if (list.length > 40) console.log(`  … 외 ${list.length - 40}`);
+    if (list.length > 40) console.log(`  … ${list.length - 40} more`);
   }
 }
 function main() {
@@ -461,8 +466,8 @@ function main() {
   const json = rest.includes('--json');
   if (!cmd || !file) { console.error('usage: wt.js context|impact|check <note.md> [--line N] [--since REF] [--json]'); process.exit(2); }
   TEX = /\.tex$/i.test(file);
-  if (cmd === 'lint') { const r = opt('--rule'); return lintMain(file, json, r ? r.split(',').map((k) => Object.keys(LINT_NAME).find((x) => x === k || LINT_NAME[x].replace(/\s/g, '') === k.replace(/\s/g, '')) || k) : null); }
-  if (TEX && ['context', 'impact', 'check'].includes(cmd)) { console.error('논문(.tex)은 sents, links, paras, intent, brief, gaps, kind만 씀'); process.exit(2); }
+  if (cmd === 'lint') { const r = opt('--rule'); return lintMain(file, json, r ? r.split(',').map((k) => LINT_KO[k.trim()] || Object.keys(LINT_NAME).find((x) => x === k || LINT_NAME[x].replace(/\s/g, '') === k.replace(/\s/g, '')) || k) : null); }
+  if (TEX && ['context', 'impact', 'check'].includes(cmd)) { console.error('papers (.tex) take only sents, links, paras, intent, brief, gaps, kind'); process.exit(2); }
   const { text, a } = load(file);
   const lines = text.split('\n');
   if (cmd === 'context') {
@@ -473,54 +478,54 @@ function main() {
     console.log(describe(a, c, lines));
     if (p) console.log('\n' + describeIntent(I, p));
     const S = sentLinks(file, text);
-    for (const q of S.sents.filter((z) => z.line === line)) { const ls = describeSentLinks(S, q.i); if (ls.length) console.log(`\n${sLabel(q)} 연결 기록\n` + ls.join('\n')); }
+    for (const q of S.sents.filter((z) => z.line === line)) { const ls = describeSentLinks(S, q.i); if (ls.length) console.log(`\n${sLabel(q)} recorded links\n` + ls.join('\n')); }
     return;
   }
   if (cmd === 'paras') {
     const I = intents(file, text);
     if (json) return console.log(JSON.stringify(I.paras.map((p) => ({ para: p.idx, start: p.start + 1, end: p.end + 1, kind: p.kind, head: p.head, text: p.show, intent: I.L.byPara.has(p.idx) ? I.L.byPara.get(p.idx).entry : null }))));
     for (const p of I.paras) { console.log(describeIntent(I, p)); console.log('  ' + short(p.show, 400) + '\n'); }
-    if (I.L.orphans.length) console.log(`문단을 찾지 못한 기록 ${I.L.orphans.length}: ` + I.L.orphans.map((e) => short(e.at.text, 40)).join(' / '));
+    if (I.L.orphans.length) console.log(`records whose paragraph was not found ${I.L.orphans.length}: ` + I.L.orphans.map((e) => short(e.at.text, 40)).join(' / '));
     return;
   }
   if (cmd === 'intent') {
     const src = opt('--set');
     if (!src) { const I = intents(file, text); for (const p of I.paras) if (I.L.byPara.has(p.idx)) console.log(describeIntent(I, p) + '\n'); return; }
     const r = mergeProposals(file, text, JSON.parse(fs.readFileSync(src, 'utf8')));
-    return console.log(`${r.n}문단 기록 → ${r.file}`);
+    return console.log(`recorded ${r.n} paragraphs → ${r.file}`);
   }
   if (cmd === 'sents') {
     const S = sentLinks(file, text);
-    if (!json) console.log(`${KIND_NAME[kindOf(file, text)]} 대상 ${TEX ? '원고(.tex, 영어 관계 이름)' : '노트'}`);
+    if (!json) console.log(`${KIND_NAME[kindOf(file, text)]} · ${TEX ? 'paper (.tex)' : 'note'}`);
     if (json) return console.log(JSON.stringify(S.sents.map((q) => ({ s: q.i, line: q.line + 1, para: q.para, kind: q.kind, head: q.head, text: q.text }))));
     let head = null;
     for (const q of S.sents) {
-      if (q.head !== head) { console.log(`\n## ${q.head || '머리'}`); head = q.head; }
-      console.log(`${sLabel(q)} P${q.para}${q.kind !== 'text' ? ' [' + (q.kind === 'row' ? '표 행' : '캡션') + ']' : ''} ${short(q.text, 200)}`);
-      for (const e of S.R.edges.filter((x) => x.a === q.i)) console.log(`  → ${relName(e.type)} ${sLabel(S.sents[e.b])}${e.why ? ' — ' + e.why : ''}${e.changed ? ' (바뀜)' : ''}`);
+      if (q.head !== head) { console.log(`\n## ${q.head || '(top)'}`); head = q.head; }
+      console.log(`${sLabel(q)} P${q.para}${q.kind !== 'text' ? ' [' + (q.kind === 'row' ? 'table row' : 'caption') + ']' : ''} ${short(q.text, 200)}`);
+      for (const e of S.R.edges.filter((x) => x.a === q.i)) console.log(`  → ${relName(e.type)} ${sLabel(S.sents[e.b])}${e.why ? ' — ' + e.why : ''}${e.changed ? ' (changed)' : ''}`);
       for (const x of S.R.xf.filter((z) => z.s === q.i && z.out)) console.log(`  → ${relName(x.type)} [${path.basename(x.file)}] S${x.j}${x.why ? ' — ' + x.why : ''}`);
-      for (const x of S.R.ext.filter((z) => z.s === q.i)) console.log(`  ${x.out ? '→ ' + x.type : '← ' + x.type + '(그쪽이)'} [${noteName(x.note)}]${x.p ? ' L' + (x.p.start + 1) : ' (찾지 못함)'}${x.why ? ' — ' + x.why : ''}`);
+      for (const x of S.R.ext.filter((z) => z.s === q.i)) console.log(`  ${x.out ? '→ ' + relName(x.type) : '← ' + relName(x.type) + ' (from there)'} [${noteName(x.note)}]${x.p ? ' L' + (x.p.start + 1) : ' (not found)'}${x.why ? ' — ' + x.why : ''}`);
     }
-    if (S.R.lost.length) console.log(`\n문장이 사라진 연결 기록 ${S.R.lost.length}: ` + S.R.lost.map((l) => short(l.a.text, 30) + ' → ' + short(l.b.text, 30)).join(' / '));
+    if (S.R.lost.length) console.log(`\nlinks whose sentence is gone ${S.R.lost.length}: ` + S.R.lost.map((l) => short(l.a.text, 30) + ' → ' + short(l.b.text, 30)).join(' / '));
     return;
   }
   if (cmd === 'links') {
     const src = opt('--set');
-    if (src) { const r = writeLinks(file, text, JSON.parse(fs.readFileSync(src, 'utf8')), rest.includes('--replace')); return console.log(`연결 ${r.n}개 기록 (이전 기록 ${r.kept}개 유지) → ${r.file}`); }
+    if (src) { const r = writeLinks(file, text, JSON.parse(fs.readFileSync(src, 'utf8')), rest.includes('--replace')); return console.log(`recorded ${r.n} links (kept ${r.kept} earlier) → ${r.file}`); }
     const S = sentLinks(file, text);
     if (json) return console.log(JSON.stringify({ links: S.R.edges.map((e) => ({ from: e.a, to: e.b, type: e.type, why: e.why, changed: e.changed })), lost: S.R.lost }));
     const count = {}; for (const e of S.R.edges) count[e.type] = (count[e.type] || 0) + 1;
-    console.log(`문장 ${S.sents.length}, 기록된 연결 ${S.R.edges.length + S.R.ext.length + S.R.xf.length}(문서 안 ${S.R.edges.length}, 다른 노트 ${S.R.ext.length}, 논문 다른 파일 ${S.R.xf.length}) (${Object.entries(count).map(([k, v]) => relName(k) + ' ' + v).join(', ') || '없음'}), 바뀐 문장에 걸린 연결 ${S.R.edges.filter((e) => e.changed).length}, 사라진 연결 ${S.R.lost.length}`);
-    for (const e of S.R.edges) console.log(`  ${sLabel(S.sents[e.a])} ${relName(e.type)} → ${sLabel(S.sents[e.b])}${e.why ? ' — ' + e.why : ''}${e.changed ? ' (바뀜)' : ''}`);
-    if (S.R.xf.length) console.log(`논문의 다른 파일로 가는 연결 ${S.R.xf.length}`);
-    for (const x of S.R.xf) console.log(`  ${x.out ? sLabel(S.sents[x.s]) + ' ' + relName(x.type) + ' → [' + path.basename(x.file) + '] S' + x.j : '[' + path.basename(x.file) + '] S' + x.j + ' ' + relName(x.type) + ' → ' + sLabel(S.sents[x.s])}${x.q ? '' : ' (찾지 못함)'}${x.why ? ' — ' + x.why : ''}`);
-    if (S.inc.length) console.log(`논문의 다른 파일에서 온 연결 ${S.inc.length}`);
+    console.log(`sentences ${S.sents.length}, recorded links ${S.R.edges.length + S.R.ext.length + S.R.xf.length} (in this document ${S.R.edges.length}, other notes ${S.R.ext.length}, other files of the paper ${S.R.xf.length}) (${Object.entries(count).map(([k, v]) => relName(k) + ' ' + v).join(', ') || 'none'}), links on changed sentences ${S.R.edges.filter((e) => e.changed).length}, lost links ${S.R.lost.length}`);
+    for (const e of S.R.edges) console.log(`  ${sLabel(S.sents[e.a])} ${relName(e.type)} → ${sLabel(S.sents[e.b])}${e.why ? ' — ' + e.why : ''}${e.changed ? ' (changed)' : ''}`);
+    if (S.R.xf.length) console.log(`links to other files of the paper ${S.R.xf.length}`);
+    for (const x of S.R.xf) console.log(`  ${x.out ? sLabel(S.sents[x.s]) + ' ' + relName(x.type) + ' → [' + path.basename(x.file) + '] S' + x.j : '[' + path.basename(x.file) + '] S' + x.j + ' ' + relName(x.type) + ' → ' + sLabel(S.sents[x.s])}${x.q ? '' : ' (not found)'}${x.why ? ' — ' + x.why : ''}`);
+    if (S.inc.length) console.log(`links from other files of the paper ${S.inc.length}`);
     for (const x of S.inc) console.log(`  [${path.basename(x.file)}] S${x.j} ${relName(x.type)} ${x.thereIsA ? '→' : '←'} ${sLabel(S.sents[x.s])}${x.why ? ' — ' + x.why : ''}`);
-    if (S.R.ext.length) console.log(`다른 노트와의 연결 ${S.R.ext.length}`);
-    for (const x of S.R.ext) console.log(`  ${x.out ? sLabel(S.sents[x.s]) + ' ' + x.type + ' → [' + noteName(x.note) + ']' : '[' + noteName(x.note) + '] ' + x.type + ' → ' + sLabel(S.sents[x.s])}${x.p ? ' L' + (x.p.start + 1) : ' (찾지 못함)'}${x.why ? ' — ' + x.why : ''}`);
+    if (S.R.ext.length) console.log(`links with other notes ${S.R.ext.length}`);
+    for (const x of S.R.ext) console.log(`  ${x.out ? sLabel(S.sents[x.s]) + ' ' + relName(x.type) + ' → [' + noteName(x.note) + ']' : '[' + noteName(x.note) + '] ' + relName(x.type) + ' → ' + sLabel(S.sents[x.s])}${x.p ? ' L' + (x.p.start + 1) : ' (not found)'}${x.why ? ' — ' + x.why : ''}`);
     const inc = incoming(file, S.paras);
-    if (inc.length) console.log(`다른 노트에서 이 노트로 온 연결 ${inc.length}`);
-    for (const x of inc) console.log(`  [${noteName(x.from)}] "${short(x.text, 40)}" ${x.fromIsA ? x.type + ' →' : '← ' + x.type} ${x.p ? 'P' + x.p.idx + ' L' + (x.p.start + 1) : '(문단을 찾지 못함)'}`);
+    if (inc.length) console.log(`links from other notes to this note ${inc.length}`);
+    for (const x of inc) console.log(`  [${noteName(x.from)}] "${short(x.text, 40)}" ${x.fromIsA ? relName(x.type) + ' →' : '← ' + relName(x.type)} ${x.p ? 'P' + x.p.idx + ' L' + (x.p.start + 1) : '(paragraph not found)'}`);
     return;
   }
   if (cmd === 'kind') {
@@ -536,7 +541,7 @@ function main() {
       let n = 0, miss = [];
       for (const it of items) {
         const num = Number(it.cite != null ? it.cite : it.n);
-        if (!['SUPPORTED', 'PARTIAL', 'NOT SUPPORTED', 'UNVERIFIED', '판단'].includes(it.verdict)) throw new Error(`verdict must be SUPPORTED PARTIAL "NOT SUPPORTED" UNVERIFIED 판단: ${it.verdict}`);
+        if (!['SUPPORTED', 'PARTIAL', 'NOT SUPPORTED', 'UNVERIFIED', '판단'].includes(it.verdict)) throw new Error(`verdict must be SUPPORTED PARTIAL "NOT SUPPORTED" UNVERIFIED 판단 (judgment): ${it.verdict}`);
         let at = null;
         if (it.s != null && S.sents[it.s]) at = sAnchorOf(S.sents[it.s]);
         else if (it.text) at = sAnchorOf({ text: it.text, line: Math.max(0, (Number(it.line) || 1) - 1) });
@@ -547,33 +552,33 @@ function main() {
         n++;
       }
       const f = writeRec(file, rec);
-      return console.log(`인용 확인 ${n}개 기록${miss.length ? `, 문장을 찾지 못함 ${miss.length}` : ''} → ${f}`);
+      return console.log(`recorded ${n} citation checks${miss.length ? `, sentence not found ${miss.length}` : ''} → ${f}`);
     }
     const C = citeChecks(S.sents, S.rec);
     if (json) return console.log(JSON.stringify(C.map((c) => Object.assign({ line: S.sents[c.s].line + 1, state: citeState(c) }, c))));
-    if (!C.length) return console.log('인용 확인 기록 없음');
+    if (!C.length) return console.log('no citation checks recorded');
     const todo = C.filter((c) => citeState(c));
-    console.log(`인용 확인 ${C.length} · 다시 볼 것 ${todo.length}`);
+    console.log(`citation checks ${C.length} · to recheck ${todo.length}`);
     for (const c of C.sort((a, b) => a.s - b.s)) console.log(`  ${sLabel(S.sents[c.s])} [${c.n}] ${citeState(c) || CITE_NAME[c.verdict]}${c.note ? ' — ' + short(c.note, 70) : ''}`);
     return;
   }
   if (cmd === 'slot') {
-    // 빈칸: add or update planned sentences/results of this file: [{ id, desc, state, source, line }]
+    // slots: add or update planned sentences/results of this file: [{ id, desc, state, source, line }]
     const src = opt('--set'), rec = readRec(file); rec.slots = rec.slots || [];
-    if (!src) { for (const z of rec.slots) console.log(`${z.id} [${z.fill ? '채움' : z.state || '미착수'}]${z.line ? ' L' + z.line : ''} ${z.desc}${z.source ? ' (' + z.source + ')' : ''}`); return; }
+    if (!src) { for (const z of rec.slots) console.log(`${z.id} [${enLabel(z.fill ? '채움' : z.state || '미착수')}]${z.line ? ' L' + z.line : ''} ${z.desc}${z.source ? ' (' + z.source + ')' : ''}`); return; }
     const list = JSON.parse(fs.readFileSync(src, 'utf8'));
-    for (const x of list) { if (!x.id || !x.desc) throw new Error('slot needs id and desc'); const old = rec.slots.find((z) => z.id === x.id); if (old) Object.assign(old, x); else rec.slots.push(Object.assign({ state: '미착수' }, x)); }
-    return console.log(`빈칸 ${list.length}개 기록 → ${writeRec(file, rec)}`);
+    for (const x of list) { if (!x.id || !x.desc) throw new Error('slot needs id and desc'); if (x.state) x.state = fromLabel(x.state, SLOT_STATES); const old = rec.slots.find((z) => z.id === x.id); if (old) Object.assign(old, x); else rec.slots.push(Object.assign({ state: '미착수' }, x)); }
+    return console.log(`recorded ${list.length} slots → ${writeRec(file, rec)}`);
   }
   if (cmd === 'fill') {
     // a sentence now written fills a slot: its planned links become links of that sentence
     const id = opt('--slot'), S = sentLinks(file, text), q = S.sents[Number(opt('--s'))], rec = S.rec;
     const z = (rec.slots || []).find((x) => x.id === id); if (!z || !q) { console.error('--slot ID --s S (slot of this file)'); process.exit(2); }
     z.fill = sAnchorOf(q); z.state = '있음';
-    return console.log(`빈칸 ${id} ← S${q.i} ${short(q.text, 60)} → ${writeRec(file, rec)}`);
+    return console.log(`slot ${id} ← S${q.i} ${short(q.text, 60)} → ${writeRec(file, rec)}`);
   }
   if (cmd === 'holes') {
-    // 빈칸 지도: open slots (what goes there, state, which claims wait for them), problems raised but not answered,
+    // slot map: open slots (what goes there, state, which claims wait for them), problems raised but not answered,
     // and \todo / TODO lines with the slots placed there
     const files = TEX ? [path.resolve(file)].concat(texInputs(text).map((f) => path.join(path.dirname(path.resolve(file)), f)).filter((f) => fs.existsSync(f))) : [path.resolve(file)];
     const G = supportGraph(), top = docRoot(file), waiting = new Map(), out = [];
@@ -581,20 +586,20 @@ function main() {
     let open = 0, raised = 0;
     for (const f of files) {
       const S = G.load(f); if (!S) continue; const rel = path.relative(top, f), lines = fs.readFileSync(f, 'utf8').split('\n'), part = [];
-      for (const z of S.rec.slots || []) { if (z.fill) continue; open++; part.push(`  빈칸 ${z.id} [${z.state || '미착수'}]${z.line ? ' L' + z.line : ''} ${z.desc}${z.source ? ' (' + z.source + ')' : ''}`); for (const w of waiting.get(rel + '#' + z.id) || []) part.push(`      기다리는 문장: ${w}`); }
-      // problems (paragraph role 문제) that nothing answers yet (응답), real or planned
+      for (const z of S.rec.slots || []) { if (z.fill) continue; open++; part.push(`  slot ${z.id} [${enLabel(z.state || '미착수')}]${z.line ? ' L' + z.line : ''} ${z.desc}${z.source ? ' (' + z.source + ')' : ''}`); for (const w of waiting.get(rel + '#' + z.id) || []) part.push(`      waiting: ${w}`); }
+      // problems (paragraph role problem) that nothing answers yet, real or planned
       const L = linkIntents(S.paras, S.rec, null);
-      // one entry per 문제 paragraph: answered when any of its sentences has a 응답 (real or planned)
+      // one entry per problem paragraph: answered when any of its sentences has an answer (real or planned)
       for (const [pi, x] of L.byPara) {
         if (x.role !== '문제') continue;
         const qs = S.sents.filter((q) => q.para === pi && q.kind === 'text'); if (!qs.length) continue;
         if (qs.some((q) => G.next(f + '#' + q.i).some((n) => n.type === '회수'))) continue;
-        raised++; part.push(`  답 없는 제기: P${pi} L${qs[0].line + 1} ${x.intent ? x.intent + ' — ' : ''}${short(qs[0].text, 60)}`);
+        raised++; part.push(`  raised, not answered: P${pi} L${qs[0].line + 1} ${x.intent ? x.intent + ' — ' : ''}${short(qs[0].text, 60)}`);
       }
-      lines.forEach((l, k) => { if (/\\todo|TODO|작성 예정/.test(l) && !/^\s*%/.test(l) && !/^\s*\\(re)?newcommand/.test(l)) { const near = (S.rec.slots || []).filter((z) => !z.fill && z.line && Math.abs(z.line - (k + 1)) <= 3); part.push(`  쓸 자리 L${k + 1}: ${short(l.replace(/\\todo\{?/, ''), 60)}${near.length ? ' → 빈칸 ' + near.map((z) => z.id).join(', ') : ' (빈칸 없음)'}`); } });
+      lines.forEach((l, k) => { if (/\\todo|TODO|작성 예정/.test(l) && !/^\s*%/.test(l) && !/^\s*\\(re)?newcommand/.test(l)) { const near = (S.rec.slots || []).filter((z) => !z.fill && z.line && Math.abs(z.line - (k + 1)) <= 3); part.push(`  to write L${k + 1}: ${short(l.replace(/\\todo\{?/, ''), 60)}${near.length ? ' → slot ' + near.map((z) => z.id).join(', ') : ' (no slot)'}`); } });
       if (part.length) out.push(`## ${path.basename(f)}`, ...part);
     }
-    console.log(`빈칸 ${open}, 답 없는 제기 ${raised}`);
+    console.log(`slots ${open}, raised but not answered ${raised}`);
     return console.log(out.join('\n'));
   }
   if (cmd === 'cover') {
@@ -604,22 +609,22 @@ function main() {
     // sections across a paper's files: the file's own top heading, else the file name
     const C = coverage(rows.map((r) => Object.assign(r, { q: Object.assign({}, r.q, { head: r.top || r.q.head || (TEX ? r.file : '') }) })));
     if (json) return console.log(JSON.stringify({ total: C.total, secs: C.secs.map(({ rows: _, ...b }) => b), front: C.front.map((r) => ({ file: r.file, line: r.q.line + 1, text: r.q.text, kind: r.kind, state: r.st.state, reach: r.st.evidence.length > 0 })) }));
-    console.log(`주장 ${C.total.n}: 갖춤 ${C.total.ok}, 부족 ${C.total.weak}, 근거까지 닿음 ${C.total.reach}\n`);
-    console.log('| 절 | 주장 | 갖춤 | 예정 | 부족 | 전제 | 근거까지 |\n| --- | --- | --- | --- | --- | --- | --- |');
+    console.log(`claims ${C.total.n}: backed ${C.total.ok}, unsupported ${C.total.weak}, reach evidence ${C.total.reach}\n`);
+    console.log('| section | claims | backed | planned | unsupported | premise | reach evidence |\n| --- | --- | --- | --- | --- | --- | --- |');
     for (const b of C.secs) console.log(`| ${short(b.sec, 40).replace(/\|/g, '/')} | ${b.n} | ${b['갖춤']} | ${b['예정']} | ${b['부족']} | ${b['전제']} | ${b.reach} |`);
     if (C.front.length) {
-      console.log(`\n앞부분 주장 (${C.frontSecs.join(', ')}): ${C.front.filter((r) => r.st.evidence.length).length}/${C.front.length} 근거까지 닿음`);
-      for (const r of C.front) console.log(`  ${r.st.evidence.length ? '●' : r.st.state === '부족' ? '✗' : '○'} ${files.length > 1 ? r.file + ' ' : ''}L${r.q.line + 1} [${r.kind}·${r.st.state}] ${short(r.q.text, 70)}${r.st.evidence.length ? '' : ' — ' + r.st.note}`);
-      console.log('  ● 근거·예시까지 닿음  ○ 인용·이유 등으로 갖췄으나 문서 안 근거까지는 안 닿음  ✗ 받침 부족');
+      console.log(`\nopening claims (${C.frontSecs.join(', ')}): ${C.front.filter((r) => r.st.evidence.length).length}/${C.front.length} reach evidence`);
+      for (const r of C.front) console.log(`  ${r.st.evidence.length ? '●' : r.st.state === '부족' ? '✗' : '○'} ${files.length > 1 ? r.file + ' ' : ''}L${r.q.line + 1} [${enLabel(r.kind)}·${enLabel(r.st.state)}] ${short(r.q.text, 70)}${r.st.evidence.length ? '' : ' — ' + r.st.note}`);
+      console.log('  ● reaches evidence or an example  ○ backed otherwise (citation, reason …) but not by evidence in the document  ✗ unsupported');
     }
     return;
   }
   if (cmd === 'argdiff') {
     const ref = opt('--since', 'HEAD'), root = gitRoot(file);
-    if (!root) { console.error('git 저장소 밖의 파일임'); process.exit(1); }
+    if (!root) { console.error('file is outside a git repository'); process.exit(1); }
     const show = (p) => { try { return execFileSync('git', ['-C', root, 'show', `${ref}:${path.relative(root, p)}`], { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return null; } };
     const oldText = show(path.resolve(file));
-    if (oldText == null) { console.error(`${ref} 판에 이 파일이 없음`); process.exit(1); }
+    if (oldText == null) { console.error(`this file does not exist at ${ref}`); process.exit(1); }
     let oldRec = null; try { oldRec = JSON.parse(show(recPath(file)) || 'null'); } catch (e) {}
     const N = sentLinks(file, text), O = sentLinks(file, oldText, oldRec || { version: 1, paras: [], links: [] });
     const local = (S) => (i) => proofTree('#' + i, (k) => supportersIn(S.R.edges, Number(k.slice(1))).map((x) => ({ key: '#' + x.j, type: x.type, why: x.why })));
@@ -645,60 +650,60 @@ function main() {
       seenN.add(key(n.a, n.b)); if (n.type !== e.type) res.links.retyped.push({ e, n });
     }
     for (const e of N.R.edges) if (!seenN.has(key(e.a, e.b))) res.links.added.push(e);
-    // promises (제기) that had an answer before and have none now
+    // promises (raises) that had an answer before and have none now
     const answered = (S, i) => S.R.edges.some((e) => e.b === i && e.type === '회수');
     for (const q of O.sents) { const m = map.get(q.i); if (answered(O, q.i) && m && !answered(N, m.j)) res.unpaid.push(N.sents[m.j]); }
     if (json) return console.log(JSON.stringify({ since: ref, claimsAdded: res.claims.added.map((r) => ({ line: r.q.line + 1, kind: r.kind, state: r.st.state, text: r.q.text })), claimsRemoved: res.claims.removed.map((r) => ({ oldLine: r.q.line + 1, kind: r.kind, text: r.q.text })), claimsChanged: res.claims.changed.map(({ r, o }) => ({ line: r.q.line + 1, from: o.kind + '·' + o.st.state, to: r.kind + '·' + r.st.state, text: r.q.text })), linksAdded: res.links.added.length, linksRemoved: res.links.removed.length, linksRetyped: res.links.retyped.length, unpaid: res.unpaid.map((q) => ({ line: q.line + 1, text: q.text })) }));
     const nq = (i) => N.sents[i], oq = (i) => O.sents[i];
     const worse = res.claims.changed.filter(({ r, o }) => r.st.state === '부족' && o.st.state !== '부족'), better = res.claims.changed.filter(({ r, o }) => o.st.state === '부족' && r.st.state !== '부족');
-    const sum = [`주장 +${res.claims.added.length} −${res.claims.removed.length}`, worse.length ? `받침 잃은 주장 ${worse.length}` : '', better.length ? `받침 얻은 주장 ${better.length}` : '', `연결 +${res.links.added.length} −${res.links.removed.length}${res.links.retyped.length ? ' 관계 바뀜 ' + res.links.retyped.length : ''}`, res.unpaid.length ? `답을 잃은 제기 ${res.unpaid.length}` : ''].filter(Boolean);
-    console.log(`${ref} 이후 논증 변화: ${sum.join(', ')}${oldRec ? '' : ` (${ref} 판에 기록이 없어 연결은 모두 새로 생긴 것으로 셈)`}`);
-    const sec = (title, list, f) => { if (list.length) console.log(`\n${title} ${list.length}\n` + list.slice(0, 30).map(f).join('\n') + (list.length > 30 ? `\n  … 외 ${list.length - 30}` : '')); };
-    sec('받침을 잃은 주장', worse, ({ r, o }) => `  L${r.q.line + 1} [${o.kind}·${o.st.state} → ${r.kind}·${r.st.state}] ${short(r.q.text, 70)} — ${r.st.note}`);
-    sec('받침을 얻은 주장', better, ({ r, o }) => `  L${r.q.line + 1} [${o.st.state} → ${r.st.state}] ${short(r.q.text, 70)}`);
-    sec('종류·상태가 바뀐 다른 주장', res.claims.changed.filter((x) => !worse.includes(x) && !better.includes(x)), ({ r, o }) => `  L${r.q.line + 1} [${o.kind}·${o.st.state} → ${r.kind}·${r.st.state}] ${short(r.q.text, 70)}`);
-    sec('새 주장', res.claims.added, (r) => `  L${r.q.line + 1} [${r.kind}·${r.st.state}] ${short(r.q.text, 70)}`);
-    sec('사라진 주장', res.claims.removed, (r) => `  옛 L${r.q.line + 1} [${r.kind}] ${short(r.q.text, 70)}`);
-    sec('답을 잃은 제기 (전에는 응답이 있었음)', res.unpaid, (q) => `  L${q.line + 1} ${short(q.text, 80)}`);
-    sec('관계가 바뀐 연결', res.links.retyped, ({ e, n }) => `  ${relName(e.type)} → ${relName(n.type)}: L${nq(n.a).line + 1} → L${nq(n.b).line + 1} ${short(nq(n.a).text, 50)}`);
-    sec('끊긴 연결 (두 문장은 남아 있음)', res.links.removed.filter((x) => !x.gone), ({ e }) => `  ${relName(e.type)}: L${nq(map.get(e.a).j).line + 1} ${short(oq(e.a).text, 40)} → L${nq(map.get(e.b).j).line + 1} ${short(oq(e.b).text, 40)}`);
+    const sum = [`claims +${res.claims.added.length} −${res.claims.removed.length}`, worse.length ? `claims that lost support ${worse.length}` : '', better.length ? `claims that gained support ${better.length}` : '', `links +${res.links.added.length} −${res.links.removed.length}${res.links.retyped.length ? ' relation changed ' + res.links.retyped.length : ''}`, res.unpaid.length ? `raises that lost their answer ${res.unpaid.length}` : ''].filter(Boolean);
+    console.log(`argument changes since ${ref}: ${sum.join(', ')}${oldRec ? '' : ` (no record at ${ref}, so every link counts as new)`}`);
+    const sec = (title, list, f) => { if (list.length) console.log(`\n${title} ${list.length}\n` + list.slice(0, 30).map(f).join('\n') + (list.length > 30 ? `\n  … ${list.length - 30} more` : '')); };
+    sec('claims that lost support', worse, ({ r, o }) => `  L${r.q.line + 1} [${enLabel(o.kind)}·${enLabel(o.st.state)} → ${enLabel(r.kind)}·${enLabel(r.st.state)}] ${short(r.q.text, 70)} — ${r.st.note}`);
+    sec('claims that gained support', better, ({ r, o }) => `  L${r.q.line + 1} [${enLabel(o.st.state)} → ${enLabel(r.st.state)}] ${short(r.q.text, 70)}`);
+    sec('other claims whose kind or state changed', res.claims.changed.filter((x) => !worse.includes(x) && !better.includes(x)), ({ r, o }) => `  L${r.q.line + 1} [${enLabel(o.kind)}·${enLabel(o.st.state)} → ${enLabel(r.kind)}·${enLabel(r.st.state)}] ${short(r.q.text, 70)}`);
+    sec('new claims', res.claims.added, (r) => `  L${r.q.line + 1} [${enLabel(r.kind)}·${enLabel(r.st.state)}] ${short(r.q.text, 70)}`);
+    sec('removed claims', res.claims.removed, (r) => `  old L${r.q.line + 1} [${enLabel(r.kind)}] ${short(r.q.text, 70)}`);
+    sec('raises that lost their answer (had one before)', res.unpaid, (q) => `  L${q.line + 1} ${short(q.text, 80)}`);
+    sec('links whose relation changed', res.links.retyped, ({ e, n }) => `  ${relName(e.type)} → ${relName(n.type)}: L${nq(n.a).line + 1} → L${nq(n.b).line + 1} ${short(nq(n.a).text, 50)}`);
+    sec('links cut (both sentences remain)', res.links.removed.filter((x) => !x.gone), ({ e }) => `  ${relName(e.type)}: L${nq(map.get(e.a).j).line + 1} ${short(oq(e.a).text, 40)} → L${nq(map.get(e.b).j).line + 1} ${short(oq(e.b).text, 40)}`);
     const goneN = res.links.removed.filter((x) => x.gone).length;
-    if (goneN) console.log(`\n문장이 지워져 함께 사라진 연결 ${goneN}`);
-    sec('새 연결', res.links.added, (e) => `  ${relName(e.type)}: L${nq(e.a).line + 1} ${short(nq(e.a).text, 40)} → L${nq(e.b).line + 1} ${short(nq(e.b).text, 40)}`);
+    if (goneN) console.log(`\nlinks gone with deleted sentences ${goneN}`);
+    sec('new links', res.links.added, (e) => `  ${relName(e.type)}: L${nq(e.a).line + 1} ${short(nq(e.a).text, 40)} → L${nq(e.b).line + 1} ${short(nq(e.b).text, 40)}`);
     return;
   }
   if (cmd === 'reviews') {
     const S = sentLinks(file, text), rows = reviewsFor(S.sents, S.rec);
-    if (json) return console.log(JSON.stringify(rows.map((x) => ({ id: x.r.id, page: x.r.page, type: x.r.type, author: x.r.author, comment: x.r.comment, quote: x.r.quote, line: x.q ? x.q.line + 1 : null, sentence: x.q ? x.q.text : null, state: x.changed ? '고침' : x.q ? '그대로' : '문장 못 찾음' }))));
+    if (json) return console.log(JSON.stringify(rows.map((x) => ({ id: x.r.id, page: x.r.page, type: x.r.type, author: x.r.author, comment: x.r.comment, quote: x.r.quote, line: x.q ? x.q.line + 1 : null, sentence: x.q ? x.q.text : null, state: x.changed ? 'revised' : x.q ? 'unchanged' : 'sentence not found' }))));
     const n = (f) => rows.filter(f).length;
-    console.log(`검토 의견 ${rows.length}: 그대로 ${n((x) => x.q && !x.changed)}, 고침 ${n((x) => x.changed)}, 문장 못 찾음 ${n((x) => !x.q)}`);
-    for (const x of rows) console.log(`  ${x.r.id} [${x.changed ? '고침' : x.q ? '그대로' : '못 찾음'}] ${x.q ? 'L' + (x.q.line + 1) : '—'} ${x.r.page}쪽 ${x.r.type}${x.r.author ? ' · ' + x.r.author : ''}: ${x.r.comment || '(의견 없음)'}${x.r.quote ? `\n      “${short(x.r.quote, 70)}”` : ''}`);
+    console.log(`review comments ${rows.length}: unchanged ${n((x) => x.q && !x.changed)}, revised ${n((x) => x.changed)}, sentence not found ${n((x) => !x.q)}`);
+    for (const x of rows) console.log(`  ${x.r.id} [${x.changed ? 'revised' : x.q ? 'unchanged' : 'not found'}] ${x.q ? 'L' + (x.q.line + 1) : '—'} p. ${x.r.page} ${enLabel(x.r.type)}${x.r.author ? ' · ' + x.r.author : ''}: ${x.r.comment || '(no comment)'}${x.r.quote ? `\n      “${short(x.r.quote, 70)}”` : ''}`);
     return;
   }
   if (cmd === 'export') {
-    // 내보내기 전 점검: the note's own checks plus its claims without what their kind needs (when it has records)
+    // check before export: the note's own checks plus its claims without what their kind needs (when it has records)
     const items = exportCheck(text, readRec(file));
     try {
       const G = supportGraph(), S = G.load(path.resolve(file));
       if (S && S.rec && Array.isArray(S.rec.links) && S.rec.links.length) {
         for (const r of claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(path.resolve(file) + '#' + i, G.next), S.R.ext))
-          if (r.st.state === '부족') items.push({ line: r.q.line, group: '확인', kind: '주장', msg: `받침 부족 (${r.kind}): ${short(r.q.text, 50)} — ${r.st.note}` });
+          if (r.st.state === '부족') items.push({ line: r.q.line, group: 'check', kind: 'claim', msg: `unsupported (${enLabel(r.kind)}): ${short(r.q.text, 50)} — ${r.st.note}` });
       }
     } catch (e) { if (process.env.WT_DEBUG) console.error(e); /* a note without records: text checks only */ }
     // page budget (track_budget): the CLI cannot lay the note out, so it uses the character estimate; the Obsidian command measures
     if (a && a.budget) {
-      for (const x of a.budget.per) if (x.budget != null && x.pages > x.budget) items.push({ line: 0, group: '확인', kind: '분량', msg: `${x.name}: 글자 수로 약 ${x.pages.toFixed(1)}쪽, 목표 ${x.budget}쪽 (정확한 값은 Obsidian 명령)` });
-      if (a.budget.totalBudget && a.budget.total > a.budget.totalBudget) items.push({ line: 0, group: '확인', kind: '분량', msg: `전체 글자 수로 약 ${a.budget.total.toFixed(1)}쪽, 목표 ${a.budget.totalBudget}쪽` });
+      for (const x of a.budget.per) if (x.budget != null && x.pages > x.budget) items.push({ line: 0, group: 'check', kind: 'length', msg: `${x.name}: about ${x.pages.toFixed(1)} pages by character count, target ${x.budget} (exact value: the Obsidian command)` });
+      if (a.budget.totalBudget && a.budget.total > a.budget.totalBudget) items.push({ line: 0, group: 'check', kind: 'length', msg: `whole note about ${a.budget.total.toFixed(1)} pages by character count, target ${a.budget.totalBudget}` });
     }
     items.sort((x, y) => EXPORT_GROUPS.indexOf(x.group) - EXPORT_GROUPS.indexOf(y.group) || x.line - y.line);
     if (json) return console.log(JSON.stringify(items.map((x) => Object.assign({}, x, { line: x.line + 1 }))));
     const n = (g) => items.filter((x) => x.group === g).length;
-    console.log(`내보내기 전 점검: 깨짐 ${n('깨짐')}, 미완성 ${n('미완성')}, 확인 ${n('확인')}`);
+    console.log(`check before export: broken ${n('broken')}, unfinished ${n('unfinished')}, check ${n('check')}`);
     for (const g of EXPORT_GROUPS) { const xs = items.filter((x) => x.group === g); if (!xs.length) continue; console.log(`\n## ${g}`); for (const x of xs) console.log(`  L${x.line + 1} [${x.kind}] ${x.msg}`); }
     return;
   }
   if (cmd === 'claims') {
-    // 주장 점검표: every claim of a note, or of a paper (main.tex and its \input files), with its state and evidence
+    // claim table: every claim of a note, or of a paper (main.tex and its \input files), with its state and evidence
     const files = TEX ? [path.resolve(file)].concat(texInputs(text).map((f) => path.join(path.dirname(path.resolve(file)), f)).filter((f) => fs.existsSync(f))) : [path.resolve(file)];
     const G = supportGraph(), rows = [];
     for (const f of files) {
@@ -706,15 +711,15 @@ function main() {
       for (const r of claimReport(S.sents, S.paras, S.rec, S.R.edges, (i) => proofTree(f + '#' + i, G.next), S.R.ext)) {
         const q = r.q, tree = r.tree, st = r.st;
         const ev = st.evidence.slice(0, 3).map((n) => { const k = n.key.lastIndexOf('#'), S2 = G.load(n.key.slice(0, k)), q2 = S2 && S2.sents[Number(n.key.slice(k + 1))]; return q2 ? `${path.basename(n.key.slice(0, k))} L${q2.line + 1} ${short(q2.text, 40)}` : ''; });
-        const pl = st.planned.slice(0, 3).map((n) => `[빈칸 ${n.info ? n.info.state || '미착수' : '?'}] ${n.info ? short(n.info.desc, 40) : n.key.slice(5)}`);
+        const pl = st.planned.slice(0, 3).map((n) => `[slot ${n.info ? enLabel(n.info.state || '미착수') : '?'}] ${n.info ? short(n.info.desc, 40) : n.key.slice(5)}`);
         rows.push({ file: path.basename(f), line: q.line + 1, head: q.head, text: q.text, kind: r.kind, state: st.state, note: st.note, chain: tree.length, evidence: ev.concat(pl) });
       }
     }
     if (json) return console.log(JSON.stringify(rows));
     const n = (s0) => rows.filter((r) => r.state === s0).length;
-    console.log(`주장 ${rows.length}: 갖춤 ${n('갖춤')}, 예정 ${n('예정')}, 부족 ${n('부족')}, 전제 ${n('전제')}\n`);
-    console.log('| 위치 | 주장 | 종류 | 상태 | 받침·빠진 것 | 근거(끝) |\n| --- | --- | --- | --- | --- | --- |');
-    for (const r of rows) console.log(`| ${r.file} L${r.line} | ${short(r.text, 70).replace(/\|/g, '/')} | ${r.kind} | ${r.state} | ${r.note} | ${r.evidence.join('<br>').replace(/\|/g, '/')} |`);
+    console.log(`claims ${rows.length}: backed ${n('갖춤')}, planned ${n('예정')}, unsupported ${n('부족')}, premise ${n('전제')}\n`);
+    console.log('| place | claim | kind | state | support or what is missing | evidence (end) |\n| --- | --- | --- | --- | --- | --- |');
+    for (const r of rows) console.log(`| ${r.file} L${r.line} | ${short(r.text, 70).replace(/\|/g, '/')} | ${enLabel(r.kind)} | ${enLabel(r.state)} | ${r.note} | ${r.evidence.join('<br>').replace(/\|/g, '/')} |`);
     return;
   }
   if (cmd === 'proof') {
@@ -732,21 +737,21 @@ function main() {
     let since = opt('--since', 'HEAD'); if (since === 'rec') since = readRec(file).commit || 'HEAD';
     const r = gaps(file, text, a, since, rest.includes('--all'));
     if (json) return console.log(JSON.stringify({ kind: r.kind, missing: r.missing, stale: r.stale, sum: r.sum, text: r.text }));
-    console.log(r.text); if (r.sum.length) console.log(`\n보고용 한 줄: ${r.sum.join(', ')}`);
+    console.log(r.text); if (r.sum.length) console.log(`\nfor the report: ${r.sum.join(', ')}`);
     return;
   }
   if (cmd === 'check') {
     const res = { mode: a.mode, rows: a.rows.map((r) => ({ id: r.id, n: r.list.length, status: r.status, def: a.defs.has(r.id) ? a.defs.get(r.id) + 1 : null })), checks: a.checks.map((c) => ({ kind: c.kind, line: c.unit.line + 1, msg: c.msg })) };
     if (json) return console.log(JSON.stringify(res));
-    console.log(`대상 ${res.rows.length}, 점검 ${res.checks.length}`);
-    for (const r of res.rows) console.log(`  ${r.id}: ${r.n}줄, 정의 L${r.def}${r.status ? ', ' + r.status : ''}`);
+    console.log(`items ${res.rows.length}, checks ${res.checks.length}`);
+    for (const r of res.rows) console.log(`  ${r.id}: ${r.n} lines, definition L${r.def}${r.status ? ', ' + r.status : ''}`);
     for (const c of res.checks) console.log(`  [${c.kind}] L${c.line} ${c.msg}`);
     const I = intents(file, text), recd = [...I.L.byPara.values()];
-    console.log(`\n의도 기록 ${recd.length}/${I.paras.length}문단`);
-    for (const u of I.L.unpaid) console.log(`  회수 안 된 예고: ${pLabel(u.from)} "${u.what}"`);
-    for (const [idx, x] of I.L.byPara) if (x.changed) console.log(`  문단이 바뀜(의도 다시 확인): ${pLabel(I.paras[idx])}`);
-    for (const [idx, x] of I.L.byPara) for (const b of x.basis) if (!b.p) console.log(`  바탕을 찾지 못함: ${pLabel(I.paras[idx])} → ${b.note || ''} ${short(b.at && b.at.text, 50)}`);
-    for (const e of I.L.orphans) console.log(`  문단이 사라진 기록: ${short(e.at.text, 60)}`);
+    console.log(`\nintent records ${recd.length}/${I.paras.length} paragraphs`);
+    for (const u of I.L.unpaid) console.log(`  unanswered promise: ${pLabel(u.from)} "${u.what}"`);
+    for (const [idx, x] of I.L.byPara) if (x.changed) console.log(`  paragraph changed (check the intent again): ${pLabel(I.paras[idx])}`);
+    for (const [idx, x] of I.L.byPara) for (const b of x.basis) if (!b.p) console.log(`  basis not found: ${pLabel(I.paras[idx])} → ${b.note || ''} ${short(b.at && b.at.text, 50)}`);
+    for (const e of I.L.orphans) console.log(`  record whose paragraph is gone: ${short(e.at.text, 60)}`);
     return;
   }
   if (cmd === 'impact') {
@@ -756,7 +761,7 @@ function main() {
     try {
       const root = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
       oldText = execFileSync('git', ['-C', root, 'show', `${ref}:${path.relative(root, path.resolve(file))}`], { encoding: 'utf8', maxBuffer: 64 << 20 });
-    } catch (e) { console.error(`git ${ref} 판을 읽지 못함: ${e.message.split('\n')[0]}`); process.exit(1); }
+    } catch (e) { console.error(`could not read git ${ref}: ${e.message.split('\n')[0]}`); process.exit(1); }
     const d = diffLines(oldText, text);
     const old = load(file, oldText).a;
     const changed = d.added.filter((i) => a.units.some((u) => u.line === i));
@@ -784,21 +789,21 @@ function main() {
     const tp = new Set(changed.map((i) => (paraAt(S.paras, i) || {}).idx));
     report.incoming = incoming(file, S.paras).filter((x) => !x.p || tp.has(x.p.idx)).map((x) => ({ from: x.from, text: short(x.text, 80), para: x.p ? x.p.idx : null, type: x.type }));
     if (json) return console.log(JSON.stringify(report));
-    console.log(`${ref} 이후 바뀐 줄 ${report.changed.length}`);
+    console.log(`lines changed since ${ref}: ${report.changed.length}`);
     for (const c of report.changed) {
       console.log(`\nL${c.line} [${ROLE_NAME[c.role] || c.role || '-'}] ${c.text}`);
-      if (c.defines.length) console.log(`  정의 줄임: ${c.defines.join(', ')} → 이 대상을 쓰는 줄을 모두 다시 읽어야 함`);
-      for (const e of c.dependents.slice(0, 25)) console.log(`  기대는 줄 L${e.line} ${EDGE_NAME[e.type] || e.type}${e.item ? ' ' + e.item : ''}: ${e.text}`);
-      if (c.dependents.length > 25) console.log(`  … 외 ${c.dependents.length - 25}`);
+      if (c.defines.length) console.log(`  definition line of: ${c.defines.join(', ')} → read again every line that uses it`);
+      for (const e of c.dependents.slice(0, 25)) console.log(`  leaning line L${e.line} ${EDGE_NAME[e.type] || e.type}${e.item ? ' ' + e.item : ''}: ${e.text}`);
+      if (c.dependents.length > 25) console.log(`  … ${c.dependents.length - 25} more`);
     }
-    for (const r of report.removedDefinitions) console.log(`\n지워진 정의: ${r.item} (옛 L${r.oldLine}) ${r.text}`);
-    for (const r of report.removedConclusions) console.log(`\n지워진 결론: 옛 L${r.oldLine} ${r.text}`);
-    if (report.intent.length) console.log('\n의도 기록이 걸린 바뀐 문단 (의도·바탕·예고가 그대로 맞는지 확인)\n' + report.intent.join('\n\n'));
-    for (const t of report.lostRecords) console.log(`\n문단이 사라진 의도 기록: ${t}`);
-    for (const u of report.unpaid) console.log(`\n회수 안 된 예고: P${u.para} L${u.line} "${u.what}"`);
-    if (report.sentLinks.length) console.log('\n연결 기록이 걸린 바뀐 문장 (관계가 그대로 맞는지 확인, 틀리면 wt.js links --set으로 다시 씀)\n' + report.sentLinks.map((x) => `S${x.s} L${x.line} ${x.text}\n` + x.links.join('\n')).join('\n'));
-    for (const t of report.lostLinks) console.log(`\n문장이 사라진 연결 기록: ${t}`);
-    if (report.incoming.length) console.log('\n다른 노트가 기대는 바뀐 문단 (그 노트의 문장이 그대로 맞는지 확인)\n' + report.incoming.map((x) => `  [${noteName(x.from)}] ${x.text} → ${x.para != null ? 'P' + x.para : '문단을 찾지 못함'} (${x.type})`).join('\n'));
+    for (const r of report.removedDefinitions) console.log(`\nremoved definition: ${r.item} (old L${r.oldLine}) ${r.text}`);
+    for (const r of report.removedConclusions) console.log(`\nremoved conclusion: old L${r.oldLine} ${r.text}`);
+    if (report.intent.length) console.log('\nchanged paragraphs with intent records (check that intent, basis and promises still hold)\n' + report.intent.join('\n\n'));
+    for (const t of report.lostRecords) console.log(`\nintent record whose paragraph is gone: ${t}`);
+    for (const u of report.unpaid) console.log(`\nunanswered promise: P${u.para} L${u.line} "${u.what}"`);
+    if (report.sentLinks.length) console.log('\nchanged sentences with recorded links (check that the relation still holds; if not, rewrite with wt.js links --set)\n' + report.sentLinks.map((x) => `S${x.s} L${x.line} ${x.text}\n` + x.links.join('\n')).join('\n'));
+    for (const t of report.lostLinks) console.log(`\nlink whose sentence is gone: ${t}`);
+    if (report.incoming.length) console.log('\nchanged paragraphs other notes lean on (check that their sentences still hold)\n' + report.incoming.map((x) => `  [${noteName(x.from)}] ${x.text} → ${x.para != null ? 'P' + x.para : 'paragraph not found'} (${relName(x.type)})`).join('\n'));
     return;
   }
   console.error('unknown command ' + cmd); process.exit(2);
