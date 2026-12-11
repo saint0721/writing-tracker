@@ -9,7 +9,7 @@ It is built for Korean research writing (proposals, reports, papers): it recogni
 
 ## Install
 
-- With [BRAT](https://github.com/TfTHacker/obsidian42-brat): add the beta plugin `saint0721/writing-tracker`, then turn on `Writing Tracker` in Community plugins.
+- From Obsidian: open its [plugin page](https://community.obsidian.md/plugins/writing-tracker) and press Install, or go to `Settings -> Community plugins -> Browse` and search for **Writing Tracker**; then turn it on.
 - By hand: download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/saint0721/writing-tracker/releases/latest) into `<vault>/.obsidian/plugins/writing-tracker/`, then turn the plugin on.
 - From source: `npm install`, then `WT_VAULT=/path/to/vault ./sync-to-vault.sh` (builds and copies the plugin; default vault `~/Workspace/Obsidian`).
 - Desktop only: the panel reads its records from `<vault>/.wt/` on disk and runs `wt.js` for agents.
