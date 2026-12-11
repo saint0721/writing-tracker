@@ -238,7 +238,7 @@
    with the relation name in front: what that sentence is to the current one) */
 .markdown-source-view .wt-s-cur, .wt-paper .wt-s-cur { background: color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 7%, transparent); }
 .markdown-source-view .wt-s-rel, .wt-paper .wt-s-rel {
-  text-decoration: underline 1.5px color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 70%, transparent);
+  text-decoration-line: underline; text-decoration-thickness: 1.5px; text-decoration-color: color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 70%, transparent);
   text-underline-offset: 4px;
 }
 .markdown-source-view .wt-s-label, .wt-paper .wt-s-label, .markdown-preview-view .wt-s-label {
@@ -365,7 +365,7 @@
 
 /* reading view: the same marks as the editor, drawn as CSS highlights */
 ::highlight(wt-rv-cur) { background-color: color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 7%, transparent); }
-::highlight(wt-rv-rel) { text-decoration: underline 1.5px color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 70%, transparent); text-underline-offset: 4px; }
+::highlight(wt-rv-rel) { text-decoration-line: underline; text-decoration-thickness: 1.5px; text-decoration-color: color-mix(in srgb, var(--srp-accent-strong, var(--interactive-accent)) 70%, transparent); text-underline-offset: 4px; }
 .markdown-preview-view [data-wt-ls] { cursor: text; }
 
 /* Document map (2026-12-01): paragraph rows under foldable ## sections, role dots, faint arcs */
@@ -462,4 +462,4 @@
 .wt-review .callout .wt-rv, .wt-review td .wt-rv { float: none; display: block; width: auto; margin: 0.2em 0 0; }
 
 /* the section maps of a review copy: in the right margin beside the section's heading, like the notes */
-.wt-review svg.wt-secmap { float: right; clear: right; width: var(--wt-note); height: auto; margin: 0 calc(-1 * var(--wt-gutter)) 0.6em 0; overflow: visible; break-inside: avoid; }
+.wt-review svg.wt-secmap { float: right; clear: right; width: var(--wt-note); height: auto; margin: 0 calc(-1 * var(--wt-gutter)) 0.6em 0; overflow: visible; page-break-inside: avoid; }

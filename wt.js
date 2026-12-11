@@ -32,7 +32,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const yaml = require('js-yaml');
+const YAML = require('yaml');
 const { analyze, context, ROLE_NAME, EDGE_NAME, paragraphs, paraAt, anchorOf, linkIntents, ROLES, sentences, REL, REL_BACK, sAnchorOf, resolveSent, recordedRelations, extNotes, xfFiles, noteKind, KIND_NAME, resolveAnchor, texParse, REL_EN, REL_KO, REL_FROM_EN, supportersIn, plannedSupporters, proofTree, unprovedClaims, claimStatus, claimsOf, claimReport, citeChecks, citeState, CITE_NAME, texInputs, lintRecord, LINT_NAME, coverage, exportCheck, EXPORT_GROUPS, reviewsFor, enLabel, fromLabel, CLAIM_KINDS, SLOT_STATES } = require('./obsidian-plugin/core.js');
 // LaTeX papers are read where they are; their records live in the paper repo's .wt/ (set in main)
 let TEX = false;
@@ -44,7 +44,7 @@ const LINT_KO = { 순환: 'cycle', 방향: 'order', 중복: 'dup', '이유 없�
 function frontmatter(text) {
   const m = /^---\n([\s\S]*?)\n---/.exec(text);
   if (!m) return {};
-  try { return yaml.load(m[1]) || {}; } catch (e) { return {}; }
+  try { return YAML.parse(m[1]) || {}; } catch (e) { return {}; }
 }
 function vaultRoot(file) {
   let d = path.dirname(path.resolve(file));

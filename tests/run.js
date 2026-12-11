@@ -129,8 +129,8 @@ check('table rows elaborate the caption-led table', () => {
 
 // =====================================================================
 section('core: track analysis (definitions, statuses, checks, relations)');
-const yaml = require('js-yaml');
-const fmOf = (t) => yaml.load(/^---\n([\s\S]*?)\n---/.exec(t)[1]);
+const YAML = require('yaml');
+const fmOf = (t) => YAML.parse(/^---\n([\s\S]*?)\n---/.exec(t)[1]);
 const A = core.analyze(proposalText, fmOf(proposalText), null);
 const L = (n) => n - 1;  // 1-based line → 0-based
 const row = (id) => A.rows.find((r) => r.id === id);

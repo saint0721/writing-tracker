@@ -19,8 +19,8 @@
     "url": "https://github.com/saint0721/writing-tracker/issues"
   },
   "homepage": "https://github.com/saint0721/writing-tracker#readme",
+  "private": true,
   "dependencies": {
-    "js-yaml": "^5.5.0"
-  },
-  "private": true
+    "yaml": "^2.9.1"
+  }
 }
