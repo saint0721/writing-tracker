@@ -23,7 +23,7 @@ function paperDirs() {
     const walk = (d, depth) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
       for (const e of es) { const p = path.join(d, e.name);
         if (e.isDirectory() && depth < 4 && !e.name.startsWith('.')) walk(p, depth + 1);
-        else if (e.name === '000_Project_MOC.md') { const m = /^paper:\s*"?([^"\n]+)"?/m.exec(fs.readFileSync(p, 'utf8').split('\n---')[0]); if (m) out.push(path.dirname(m[1].trim().replace(/^~(?=\/)/, os.homedir()))); } } };
+        else if (e.name === '000_Project_MOC.md' || /^000_.+ MOC\.md$/.test(e.name)) { const m = /^paper:\s*"?([^"\n]+)"?/m.exec(fs.readFileSync(p, 'utf8').split('\n---')[0]); if (m) out.push(path.dirname(m[1].trim().replace(/^~(?=\/)/, os.homedir()))); } } };
     walk(path.join(VAULT, top), 0);
   }
   return out;
